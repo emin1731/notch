@@ -15,6 +15,9 @@ function storedTheme(): Theme {
 const systemPrefersDark = () => window.matchMedia(DARK_QUERY).matches;
 
 /** Light, dark, or following the system (live). public/theme.js applies it before first paint. */
+/** The page background (--background in styles.css), for the status bar. Kept in sync with theme.js. */
+const THEME_COLORS = { light: '#f4f4f4', dark: '#070707' } as const;
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(storedTheme);
   const [systemDark, setSystemDark] = useState(systemPrefersDark);
@@ -32,6 +35,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement;
     root.classList.toggle('dark', resolved === 'dark');
     root.style.colorScheme = resolved;
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', THEME_COLORS[resolved]);
   }, [resolved]);
 
   const value = useMemo(

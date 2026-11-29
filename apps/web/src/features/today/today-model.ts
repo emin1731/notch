@@ -130,7 +130,7 @@ export const weekdayName = (date: LocalDate) =>
     new Date(`${date}T00:00:00Z`),
   );
 
-/** The note on a past day; it mentions the review only when the day is in an earlier week. */
+/** The note on a past day; it mentions Levels only when the day is in an earlier week. */
 export function backfillNote(date: LocalDate, today: LocalDate): string | null {
   if (date === today) {
     return null;

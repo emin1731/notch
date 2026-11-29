@@ -8,11 +8,11 @@ import { Section } from '@/components/Section';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AddHabitDialog } from '@/features/habits/AddHabitDialog';
 import { useToday } from '@/lib/use-today';
+import { cn } from '@/lib/utils';
 import { DateNavigator } from './DateNavigator';
 import { HabitCard } from './HabitCard';
 import { useTodayView } from './hooks';
 import { ProgressRing } from './ProgressRing';
-import { ReviewBanner } from './ReviewBanner';
 import { TimezoneBanner } from './TimezoneBanner';
 import { backfillNote, clampDate, progressMessage, weekdayName } from './today-model';
 
@@ -51,6 +51,7 @@ function Day({
   const [adding, setAdding] = useState(false);
   const note = backfillNote(date, today);
   const isToday = date === today;
+  const hasSections = !!view && (view.groups.length > 0 || view.weeklyQuota.length > 0);
 
   return (
     <>
@@ -65,13 +66,16 @@ function Day({
       </header>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        {/* The day at a glance: first on phones, a side column on wide screens. */}
+        {/* The day at a glance: first on phones, a side column on wide screens. There it drops
+            by a section title's height (text-xl line + gap-3) to line up with the first card. */}
         <aside
-          className="flex flex-col gap-3 lg:sticky lg:top-6 lg:order-last"
+          className={cn(
+            'flex flex-col gap-3 lg:sticky lg:top-6 lg:order-last',
+            hasSections && 'lg:mt-10',
+          )}
           aria-label="Your day"
         >
           {isToday && <TimezoneBanner />}
-          {isToday && view && <ReviewBanner today={view} />}
           {view && view.dayProgress !== null && (
             <div className="flex items-center gap-5 rounded-3xl bg-card p-5 sm:p-6 lg:flex-col lg:items-start">
               <ProgressRing value={view.dayProgress} size={88} stroke={8} />
@@ -137,11 +141,11 @@ function Day({
         </div>
       </div>
 
-      {/* Room to scroll the last card clear of the floating button. */}
+      {/* Room to scroll the last card clear of the floating button (above the tab bar on phones). */}
       <div className="h-16" aria-hidden="true" />
       <Button
         size="lg"
-        className="fixed right-4 bottom-24 z-10 shadow-lg md:right-8 md:bottom-8"
+        className="fixed right-4 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+5.25rem)] z-10 shadow-lg md:right-8 md:bottom-8"
         onClick={() => setAdding(true)}
       >
         <Plus />

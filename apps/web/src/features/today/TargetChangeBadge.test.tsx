@@ -9,9 +9,9 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { signedIn, testUser } from '@/test/auth';
 import { renderApp } from '@/test/render';
-import { mockReviewsApi, review, reviewChange } from '@/test/review-api';
 import { mockStructureApi } from '@/test/structure-api';
 import { mockTodayApi, todayHabit } from '@/test/today-api';
+import { mockUndoApi, reviewChange } from '@/test/undo-api';
 
 const today = todayIn(testUser.timezone, new Date());
 
@@ -70,7 +70,7 @@ describe('target change badge', () => {
     });
     mockTodayApi([habit], { date: today });
     const deload = reviewChange({ id: 'change-1', habitId: habit.id, habitName: 'Deep work' });
-    mockReviewsApi([review({ weekStart: '2026-11-09', changes: [deload] })], {
+    mockUndoApi([deload], {
       onUndo: () => {
         delete habit.change;
       },
@@ -115,72 +115,5 @@ describe('target change badge', () => {
     const popover = await screen.findByRole('dialog');
     expect(popover).toHaveTextContent(`${UNDO_BLOCK_REASON_TEXT[reason]}.`);
     expect(within(popover).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
-  });
-});
-
-describe('review banners on Today', () => {
-  beforeEach(() => {
-    signedIn();
-    mockStructureApi();
-  });
-
-  it('counts the changes, and goes once the review is opened', async () => {
-    const latest = review({
-      weekStart: '2026-11-09',
-      changes: [
-        reviewChange({ habitId: 'a', habitName: 'A', kind: 'LEVEL_UP' }),
-        reviewChange({ habitId: 'b', habitName: 'B', kind: 'LEVEL_UP' }),
-        reviewChange({ habitId: 'c', habitName: 'C' }),
-      ],
-    });
-    const day = mockTodayApi([todayHabit({ name: 'Vitamins' })], { date: today });
-    day.meta.pendingReview = { id: latest.id, weekStart: latest.weekStart };
-    mockReviewsApi([latest], {
-      onSeen: () => {
-        day.meta.pendingReview = null;
-      },
-    });
-    const user = userEvent.setup();
-    renderApp('/today');
-
-    const banner = await screen.findByRole('link', { name: /See review/ });
-    await waitFor(() =>
-      expect(banner).toHaveTextContent('Your week is in. 2 targets went up, 1 eased off.'),
-    );
-    await user.click(banner);
-    await screen.findByRole('heading', { level: 1, name: /Week of/ });
-
-    await user.click(screen.getAllByRole('link', { name: 'Today' })[0]!);
-    await card('Vitamins');
-    await waitFor(() =>
-      expect(screen.queryByRole('link', { name: /See review/ })).not.toBeInTheDocument(),
-    );
-  });
-
-  it('welcomes you back after a quiet week', async () => {
-    const quiet = review({ weekStart: '2026-11-09', inactive: true });
-    const day = mockTodayApi([todayHabit({ name: 'Vitamins' })], { date: today });
-    day.meta.pendingReview = { id: quiet.id, weekStart: quiet.weekStart };
-    day.meta.welcomeBack = true;
-    mockReviewsApi([quiet]);
-    renderApp('/today');
-
-    expect(await screen.findByRole('link', { name: /See review/ })).toHaveTextContent(
-      'You were away last week. Nothing changed. Pick up where you left off.',
-    );
-  });
-
-  it('isn’t shown on a past day', async () => {
-    const latest = review({ weekStart: '2026-11-09' });
-    const day = mockTodayApi([todayHabit({ name: 'Vitamins' })], { date: today });
-    day.meta.pendingReview = { id: latest.id, weekStart: latest.weekStart };
-    mockReviewsApi([latest]);
-    const user = userEvent.setup();
-    renderApp('/today');
-
-    await screen.findByRole('link', { name: /See review/ });
-    await user.click(screen.getByRole('button', { name: 'Previous day' }));
-    await screen.findByText('Past day');
-    expect(screen.queryByRole('link', { name: /See review/ })).not.toBeInTheDocument();
   });
 });

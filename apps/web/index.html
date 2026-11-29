@@ -6,6 +6,15 @@
     <meta name="color-scheme" content="light dark" />
     <title>notch</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- Installable: Add to Home Screen opens it as an app, full screen, on Today. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="notch" />
+    <!-- The page's own colour shows under the status bar; theme.js matches it to the theme. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#f4f4f4" />
     <!-- Sets the theme before first paint. External, so the CSP can stay script-src 'self'. -->
     <script src="/theme.js"></script>
   </head>

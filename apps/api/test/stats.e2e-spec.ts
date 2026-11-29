@@ -126,6 +126,19 @@ describe('stats (e2e)', () => {
     expect(stats.daily[0]).toEqual({ date: '2026-08-22', rate: null }); // before any habit
   });
 
+  it('day by day: each habit with the same days as its own heatmap', async () => {
+    const stats = await overview('90d');
+    expect(stats.habits.map((h) => h.name)).toEqual(Object.keys(habitIds));
+    for (const entry of stats.habits) {
+      expect(entry.days).toEqual((await habit(entry.name, '90d')).heatmap);
+    }
+    const deepWork = stats.habits.find((h) => h.name === 'Deep work')!;
+    expect(deepWork).toMatchObject({ type: 'DURATION', scheduleType: 'TIMES_PER_WEEK' });
+    // From the habit's start, not the range's.
+    expect(deepWork.days[0]!.date).toBe('2026-09-21');
+    expect(deepWork.days.at(-1)!.date).toBe('2026-11-19');
+  });
+
   it('30d: weekly habits count the whole first week the range touches', async () => {
     // 10-21 … 11-19. Weekly habits: weeks 10-19, 10-26, 11-02, 11-09 (+ this week, not met).
     const deepWork = await habit('Deep work', '30d');

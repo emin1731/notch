@@ -1,6 +1,6 @@
 import type { CoreColor } from '../constants.js';
 import type { LocalDate } from '../dates/local-date.js';
-import type { TargetField } from '../enums.js';
+import type { HabitType, ScheduleType, TargetField } from '../enums.js';
 import type { HeatmapDay } from '../stats/series.js';
 import type { StatsRange } from '../stats/range.js';
 
@@ -17,6 +17,18 @@ export interface StatsOverviewDto {
   topStreaks: { habitId: string; name: string; currentStreak: number }[];
   /** Automatic changes that took effect in the range (undone ones aren't counted). */
   changes: { levelUps: number; deloads: number };
+  /** Each habit with days in the range, in habit order, with every day of its window (Logs). */
+  habits: OverviewHabitDays[];
+}
+
+export interface OverviewHabitDays {
+  habitId: string;
+  name: string;
+  type: HabitType;
+  unit: string | null;
+  scheduleType: ScheduleType;
+  /** From the habit's start (or the range's) to its archive date (or the range's end). */
+  days: HeatmapDay[];
 }
 
 export interface HabitStatsDto {

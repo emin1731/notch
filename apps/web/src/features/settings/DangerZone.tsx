@@ -98,8 +98,8 @@ function DeleteAccountForm({ onCancel }: { onCancel: () => void }) {
       <DialogHeader>
         <DialogTitle>Delete your account?</DialogTitle>
         <DialogDescription>
-          This deletes your cores, habits, logs and reviews, and can&apos;t be undone. Enter your
-          password to confirm.
+          This deletes your cores, habits and logs, and can&apos;t be undone. Enter your password to
+          confirm.
         </DialogDescription>
       </DialogHeader>
       <FieldGroup>

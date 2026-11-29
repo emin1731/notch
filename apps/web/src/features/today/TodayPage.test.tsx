@@ -157,7 +157,7 @@ describe('Today', () => {
     expect(await screen.findByText(`${weekdayName(yesterday)}'s progress`)).toBeInTheDocument();
     expect(screen.queryByText("Today's progress")).not.toBeInTheDocument();
     expect(router.state.location.search).toBe(`?date=${yesterday}`);
-    expect(screen.getByText('Past day')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to today' })).toBeInTheDocument();
     expect(
       screen.getByText(new RegExp(`^Logging for ${weekdayName(yesterday)}\\.`)),
     ).toBeInTheDocument();

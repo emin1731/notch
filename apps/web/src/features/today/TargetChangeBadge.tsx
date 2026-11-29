@@ -9,7 +9,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@/components/ui/popover';
-import { useUndoChange } from '@/features/review/hooks';
 import {
   changeArrow,
   changeValues,
@@ -18,7 +17,7 @@ import {
   undoneMessage,
 } from '@/lib/change-format';
 import { cn } from '@/lib/utils';
-import { closingLine } from '@/features/review/copy';
+import { closingLine, useUndoChange } from './undo';
 
 /**
  * "↑ 50 → 55 min" on a habit whose target moved this week (plan 2.8). The popover says why, and

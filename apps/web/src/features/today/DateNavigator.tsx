@@ -1,6 +1,5 @@
 import { addDays, type LocalDate } from '@notch/shared';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { earliestDate } from './today-model';
 
@@ -52,20 +51,16 @@ export function DateNavigator({
         </Button>
       </div>
       {backfilling && (
-        <>
-          {/* As tall and as white as the date pill and the button, so the row reads as one. */}
-          <Badge className="h-10 bg-card px-3 text-sm text-card-foreground sm:px-4">Past day</Badge>
-          {/* "Today" on a phone, so the row fits on one line. */}
-          <Button
-            variant="surface"
-            className="px-3 sm:px-4"
-            aria-label="Back to today"
-            onClick={() => onChange(today)}
-          >
-            <span className="sm:hidden">Today</span>
-            <span className="hidden sm:inline">Back to today</span>
-          </Button>
-        </>
+        // "Today" on a phone, so the row fits on one line.
+        <Button
+          variant="default"
+          className="px-3 sm:px-4"
+          aria-label="Back to today"
+          onClick={() => onChange(today)}
+        >
+          <span className="sm:hidden">Today</span>
+          <span className="hidden sm:inline">Back to today</span>
+        </Button>
       )}
     </div>
   );

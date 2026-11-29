@@ -355,7 +355,7 @@ export function HabitForm({
                   options={TIMES_OF_DAY}
                   aria-labelledby={ids.time}
                   // Four labels don't fit side by side on a phone.
-                  className="max-sm:grid-flow-row max-sm:grid-cols-2"
+                  wrapOnPhone
                 />
               )}
             />
@@ -467,7 +467,7 @@ export function HabitForm({
       <div
         className={cn(
           'flex flex-col-reverse gap-2 sm:flex-row sm:justify-end',
-          dialog && 'px-5 pt-3 pb-5 sm:px-6 sm:pb-6',
+          dialog && 'px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-6',
         )}
       >
         {cancel}

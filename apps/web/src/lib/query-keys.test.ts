@@ -47,24 +47,4 @@ describe('invalidation', () => {
     await invalidate.habitOrder(client);
     expect(client.getQueryState(queryKeys.today.date('2026-11-19'))?.isInvalidated).toBe(true);
   });
-
-  // A review offers Undo only until the habit is logged at the new level or edited.
-  it.each([
-    [
-      'logWrite',
-      (client: QueryClient) =>
-        invalidate.logWrite(client, { date: '2026-11-19', habitId: 'habit-1' }),
-    ],
-    [
-      'habitChange',
-      (client: QueryClient) => invalidate.habitChange(client, { habitId: 'habit-1' }),
-    ],
-  ])('%s refreshes the reviews', async (_name, run) => {
-    const client = new QueryClient();
-    client.setQueryData(queryKeys.reviews.latest, {});
-    client.setQueryData(queryKeys.reviews.week('2026-11-09'), {});
-    await run(client);
-    expect(client.getQueryState(queryKeys.reviews.latest)?.isInvalidated).toBe(true);
-    expect(client.getQueryState(queryKeys.reviews.week('2026-11-09'))?.isInvalidated).toBe(true);
-  });
 });

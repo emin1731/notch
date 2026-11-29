@@ -21,6 +21,7 @@ export function statsOverview(fields: Partial<StatsOverviewDto> = {}): StatsOver
     cores: [],
     topStreaks: [],
     changes: { levelUps: 0, deloads: 0 },
+    habits: [],
     ...fields,
   };
 }

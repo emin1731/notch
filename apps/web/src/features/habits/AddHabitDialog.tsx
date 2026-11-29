@@ -54,7 +54,7 @@ export function AddHabitDialog({
   if (session.mobile) {
     return (
       <Drawer open={open} onOpenChange={onOpenChange}>
-        <DrawerContent className="data-[vaul-drawer-direction=bottom]:max-h-[calc(100dvh-2rem)] data-[vaul-drawer-direction=bottom]:rounded-t-3xl data-[vaul-drawer-direction=bottom]:border-t-0">
+        <DrawerContent className="data-[vaul-drawer-direction=bottom]:max-h-[calc(100dvh-6rem)] data-[vaul-drawer-direction=bottom]:rounded-t-3xl data-[vaul-drawer-direction=bottom]:border-t-0">
           <DrawerHeader className="px-5 pt-4 pb-4">
             <DrawerTitle>{TITLE}</DrawerTitle>
             <DrawerDescription>{DESCRIPTION}</DrawerDescription>

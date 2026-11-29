@@ -15,6 +15,7 @@ export function SegmentedControl<T extends string>({
   options,
   disabled,
   surface = false,
+  wrapOnPhone = false,
   className,
   ...aria
 }: {
@@ -24,6 +25,8 @@ export function SegmentedControl<T extends string>({
   disabled?: boolean;
   /** On the page (white pill, black choice) rather than inside a card (grey pill, white choice). */
   surface?: boolean;
+  /** Two columns on phones, for four choices that don't fit side by side. */
+  wrapOnPhone?: boolean;
   className?: string;
   'aria-labelledby'?: string;
   'aria-describedby'?: string;
@@ -38,6 +41,8 @@ export function SegmentedControl<T extends string>({
       className={cn(
         'grid auto-cols-fr grid-flow-col gap-0.5 rounded-full p-1',
         surface ? 'bg-card' : 'bg-muted',
+        // Rows of pills read as a rounded block, not one stretched pill.
+        wrapOnPhone && 'max-sm:grid-flow-row max-sm:grid-cols-2 max-sm:rounded-[1.125rem]',
         disabled && 'opacity-60',
         className,
       )}
@@ -51,6 +56,7 @@ export function SegmentedControl<T extends string>({
             'flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground transition-colors outline-none',
             'hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed',
             'data-[state=checked]:font-medium',
+            wrapOnPhone && 'max-sm:h-9 max-sm:rounded-lg',
             surface
               ? 'data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground'
               : 'data-[state=checked]:bg-card data-[state=checked]:text-foreground data-[state=checked]:shadow-sm',

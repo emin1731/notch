@@ -1,10 +1,8 @@
 import {
   DECISION_REASON_TEXT,
   type HabitType,
-  type LocalDate,
   type TargetChangeKind,
   type TargetField,
-  addDays,
 } from '@notch/shared';
 import { intervalText } from './habit-format';
 import { percent } from './stats-format';
@@ -78,29 +76,4 @@ export function ratesText(rate: number | null, previousRate: number | null): str
     previousRate !== null && `${percent(previousRate)} the week before`,
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : null;
-}
-
-/**
- * "Week of Nov 9 – 15" (en-US) or "Week of 9–15 Nov" (en-GB): the locale's own way to write a
- * range, across a month too ("Oct 27 – Nov 2").
- */
-export function weekRangeTitle(weekStart: LocalDate): string {
-  const day = (date: LocalDate) => new Date(`${date}T00:00:00Z`);
-  const range = new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  }).formatRange(day(weekStart), day(addDays(weekStart, 6)));
-  return `Week of ${range}`;
-}
-
-/** "Your week is in. 2 targets went up, 1 eased off." with the counts from the review. */
-export function reviewSummaryText(changes: readonly { kind: string }[] | undefined): string {
-  const up = changes?.filter((change) => change.kind === 'LEVEL_UP').length ?? 0;
-  const down = changes?.filter((change) => change.kind === 'DELOAD').length ?? 0;
-  const parts = [
-    up > 0 && `${up} ${up === 1 ? 'target' : 'targets'} went up`,
-    down > 0 && `${down} eased off`,
-  ].filter(Boolean);
-  return parts.length > 0 ? `Your week is in. ${parts.join(', ')}.` : 'Your week is in.';
 }

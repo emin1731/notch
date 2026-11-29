@@ -6,9 +6,7 @@ import {
   movedText,
   ratesText,
   reasonForKind,
-  reviewSummaryText,
   undoneMessage,
-  weekRangeTitle,
 } from './change-format';
 
 const duration = { type: 'DURATION', unit: null } as const;
@@ -66,19 +64,5 @@ describe('change format', () => {
     expect(ratesText(0.25, 1)).toBe('25% last week · 100% the week before');
     expect(ratesText(0.5, null)).toBe('50% last week');
     expect(ratesText(null, null)).toBeNull();
-  });
-
-  it('titles a week, across a month too', () => {
-    // Intl puts thin spaces around the dash.
-    expect(weekRangeTitle('2026-11-09')).toMatch(/^Week of (Nov 9\s–\s15|9\s*–\s*15 Nov)$/);
-    expect(weekRangeTitle('2026-10-26')).toMatch(/^Week of (Oct 26\s–\sNov 1|26 Oct\s–\s1 Nov)$/);
-  });
-
-  it('counts a review’s changes for the banner', () => {
-    expect(
-      reviewSummaryText([{ kind: 'LEVEL_UP' }, { kind: 'LEVEL_UP' }, { kind: 'DELOAD' }]),
-    ).toBe('Your week is in. 2 targets went up, 1 eased off.');
-    expect(reviewSummaryText([{ kind: 'LEVEL_UP' }])).toBe('Your week is in. 1 target went up.');
-    expect(reviewSummaryText([])).toBe('Your week is in.');
   });
 });

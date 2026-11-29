@@ -116,6 +116,14 @@ export class StatsService {
         levelUps: automatic.filter((change) => change.kind === 'LEVEL_UP').length,
         deloads: automatic.filter((change) => change.kind === 'DELOAD').length,
       },
+      habits: counted.map(({ habit, history, window }) => ({
+        habitId: habit.id,
+        name: habit.name,
+        type: habit.type,
+        unit: habit.unit,
+        scheduleType: habit.scheduleType,
+        days: buildHeatmap(history, window, habit.targetValue),
+      })),
     };
   }
 

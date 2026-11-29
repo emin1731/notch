@@ -17,7 +17,7 @@ export function AppShell() {
   );
   return (
     <div className="min-h-dvh bg-background text-foreground">
-      <header className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-6">
+      <header className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 sm:pt-[max(1.5rem,env(safe-area-inset-top))]">
         <div className="flex items-center gap-5">
           <Logo />
           <MainNav />
@@ -65,12 +65,15 @@ function MainNav() {
   );
 }
 
-/** Phones: the sections in a floating pill above the bottom edge. */
+/**
+ * Phones: the sections in a floating pill above the bottom edge. Hidden while a dialog or drawer
+ * is open (it locks the page's scroll), so it never covers their buttons.
+ */
 function TabBar() {
   return (
     <nav
       aria-label="Tabs"
-      className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 md:hidden"
+      className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 in-data-scroll-locked:hidden md:hidden"
     >
       <ul className="grid grid-cols-4 gap-1 rounded-full bg-card p-1.5 shadow-lg ring-1 ring-foreground/5">
         {NAV_ITEMS.map(({ to, short, icon: Icon }) => (

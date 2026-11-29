@@ -6,7 +6,7 @@ import { ThemeMenu } from './ThemeMenu';
 export function GuestLayout() {
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
-      <header className="flex items-center justify-between px-4 pt-4 sm:px-6 sm:pt-6">
+      <header className="flex items-center justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 sm:pt-[max(1.5rem,env(safe-area-inset-top))]">
         <Logo />
         <ThemeMenu />
       </header>

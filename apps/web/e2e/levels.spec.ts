@@ -1,28 +1,14 @@
 import { expect, test } from '@playwright/test';
 import { logInViaApi, seedPendingReview } from './support/seed';
 
-test('a pending review: banner, review page, undo, and the badge is gone', async ({ page }) => {
+test('a level change shows on Today and can be undone there', async ({ page }) => {
   await logInViaApi(page.request, seedPendingReview());
 
   await page.goto('/today');
-  const banner = page.getByRole('link', { name: /See review/ });
-  await expect(banner).toContainText('Your week is in. 1 eased off.');
   const deepWork = page.getByRole('article', { name: 'Deep work' });
-  await expect(deepWork.getByRole('button', { name: 'Eased off: 60 → 55 min' })).toBeVisible();
-
-  await banner.click();
-  await expect(page.getByRole('heading', { level: 1, name: /Week of/ })).toBeVisible();
-  const card = page
-    .getByRole('region', { name: 'Eased off' })
-    .getByRole('article', { name: 'Deep work' });
-  await expect(card).toContainText('60 → 55 min');
-  await card.getByRole('button', { name: 'Undo' }).click();
+  await deepWork.getByRole('button', { name: 'Eased off: 60 → 55 min' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByText("Back to 60 min. We'll check again next week.")).toBeVisible();
-  await expect(card.getByText('Undone')).toBeVisible();
-
-  await page.getByRole('link', { name: 'Today' }).first().click();
-  await expect(deepWork).toBeVisible();
-  await expect(page.getByRole('link', { name: /See review/ })).toHaveCount(0);
   await expect(deepWork.getByRole('button', { name: /Eased off/ })).toHaveCount(0);
 });
 
