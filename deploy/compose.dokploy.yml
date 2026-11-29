@@ -6,6 +6,8 @@
 services:
   api:
     image: ${NOTCH_IMAGE:-ghcr.io/emin1731/notch}:${NOTCH_TAG:-latest}
+    # `latest` moves on every push to main: pull it on each deploy, or a redeploy keeps the cached one.
+    pull_policy: always
     restart: unless-stopped
     init: true
     environment:
