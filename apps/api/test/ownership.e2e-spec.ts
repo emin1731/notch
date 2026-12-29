@@ -12,6 +12,7 @@ interface AliceIds {
   core: string;
   habit: string;
   today: string;
+  todo: string;
   bobCore: string;
   bobHabit: string;
 }
@@ -67,7 +68,15 @@ const ROUTES: [Method, (ids: AliceIds) => string, (ids: AliceIds) => object | un
       'HABIT_NOT_FOUND',
     ],
     ['get', (ids) => `/stats/habits/${ids.habit}`, () => undefined, 'HABIT_NOT_FOUND'],
+    ['patch', (ids) => `/todos/${ids.todo}`, () => ({ done: true }), 'TODO_NOT_FOUND'],
+    ['delete', (ids) => `/todos/${ids.todo}`, () => undefined, 'TODO_NOT_FOUND'],
   ];
+
+/**
+ * Path parameters that aren't another user's record: `/notes/:date` is always the caller's own
+ * note on that date, so there's nothing of Alice's for Bob to reach.
+ */
+const NOT_IDS = ['PUT /api/v1/notes/:date', 'DELETE /api/v1/notes/:date'];
 
 /** Every route Express has registered, with a matcher for concrete paths. */
 function registeredRoutes(app: NestExpressApplication) {
@@ -107,10 +116,13 @@ describe('ownership (e2e)', () => {
     // Starts later, so Bob's today and stats stay empty.
     const bobHabit = await createHabit(bob, bobCore.id, { startDate: addDays(today, 30) });
     const habit = await createHabit(alice, core.id);
+    const todo = await alice.post('/todos', { month: today.slice(0, 7), title: 'Back up laptop' });
+    await alice.put(`/notes/${today}`, { text: 'Alice’s day' });
     ids = {
       core: core.id,
       habit: habit.id,
       today,
+      todo: todo.body.id,
       bobCore: bobCore.id,
       bobHabit: bobHabit.id,
     };
@@ -119,6 +131,8 @@ describe('ownership (e2e)', () => {
       cores: (await alice.get('/cores?includeArchived=true')).body,
       habit: (await alice.get(`/habits/${ids.habit}`)).body,
       logs: (await alice.get(`/habits/${ids.habit}/logs`)).body,
+      todos: (await alice.get(`/todos?month=${ids.today.slice(0, 7)}`)).body,
+      calendar: (await alice.get(`/calendar?from=${ids.today}&to=${ids.today}`)).body,
     });
   });
 
@@ -142,7 +156,8 @@ describe('ownership (e2e)', () => {
         (route) =>
           !tested.some(([method, path]) => method === route.method && route.pattern.test(path)),
       )
-      .map((route) => `${route.method.toUpperCase()} ${route.path}`);
+      .map((route) => `${route.method.toUpperCase()} ${route.path}`)
+      .filter((route) => !NOT_IDS.includes(route));
     expect(untested).toEqual([]);
   });
 
@@ -151,6 +166,9 @@ describe('ownership (e2e)', () => {
     expect((await bob.get('/today')).body).toMatchObject({ groups: [], weeklyQuota: [] });
     const bobCores = (await bob.get('/cores?includeArchived=true')).body;
     expect(bobCores.map((core: { id: string }) => core.id)).toEqual([ids.bobCore]);
+    expect((await bob.get(`/todos?month=${ids.today.slice(0, 7)}`)).body).toEqual([]);
+    const calendar = (await bob.get(`/calendar?from=${ids.today}&to=${ids.today}`)).body;
+    expect(calendar).toMatchObject({ habits: [], notes: [] });
     const stats = (await bob.get('/stats/overview?range=365d')).body;
     expect(stats).toMatchObject({ overallRate: null, cores: [], topStreaks: [] });
     expect(JSON.stringify(stats)).not.toContain(ids.habit);
@@ -167,6 +185,8 @@ describe('ownership (e2e)', () => {
     expect(await prisma.habit.count({ where: { id: ids.habit } })).toBe(0);
     expect(await prisma.habitLog.count()).toBe(0);
     expect(await prisma.targetChange.count()).toBe(0);
+    expect(await prisma.todoItem.count()).toBe(0);
+    expect(await prisma.dayNote.count()).toBe(0);
     expect(await prisma.habit.count({ where: { id: ids.bobHabit } })).toBe(1);
   });
 });

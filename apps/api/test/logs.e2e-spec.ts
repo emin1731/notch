@@ -206,6 +206,8 @@ describe('logs (e2e)', () => {
     expect((await client.get(`/habits/${habit.id}/logs?from=${TODAY}&to=${day(-1)}`)).status).toBe(
       400,
     );
+    // Not a 500: the range check never runs on a date that isn't one.
+    expect((await client.get(`/habits/${habit.id}/logs?from=${TODAY}&to=soon`)).status).toBe(400);
   });
 
   it('caps a range at 366 days, also when `to` defaults to today', async () => {

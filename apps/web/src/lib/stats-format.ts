@@ -1,4 +1,4 @@
-import type { HabitType, ScheduleType } from '@notch/shared';
+import { type HabitType, type LocalMonth, monthStart, type ScheduleType } from '@notch/shared';
 import { formatValue } from './habit-format';
 
 /** The habit's type and unit, to say values in its terms. */
@@ -39,6 +39,14 @@ export function dateRangeText(from: string, to: string): string {
     timeZone: 'UTC',
   }).formatRange(day(from), day(to));
 }
+
+/** "December 2026" for a month, whatever the browser's timezone. */
+export const monthText = (month: LocalMonth) =>
+  new Date(`${monthStart(month)}T00:00:00Z`).toLocaleDateString(undefined, {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
 
 /** "Tue, Nov 17" for a local date, whatever the browser's timezone. */
 export const shortDate = (date: string) =>

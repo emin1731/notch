@@ -7,6 +7,8 @@ import {
   isScheduledOn,
   type LocalDate,
   longestStreak,
+  monthOf,
+  monthStart,
   scheduleOn,
   targetOn,
   weekStartOf,
@@ -162,7 +164,8 @@ export interface SeedDemoOptions {
 }
 
 /**
- * Creates the demo user (replacing an existing one) with 8 weeks of history through `today`.
+ * Creates the demo user (replacing an existing one) with 8 weeks of history through `today`, a few
+ * day notes and this month's to-dos.
  * Deterministic for a given `today`.
  */
 export async function seedDemo(
@@ -217,7 +220,37 @@ export async function seedDemo(
       },
     });
   }
+  await seedNotesAndTodos(prisma, userId, today);
   return { userId, habitIds };
+}
+
+/** A few day notes (one still to come) and this month's to-dos, two of them done. */
+async function seedNotesAndTodos(prisma: PrismaService, userId: string, today: LocalDate) {
+  const week = weekStartOf(today);
+  await prisma.dayNote.createMany({
+    data: [
+      { date: addDays(week, -18), text: 'Dentist 10:00' },
+      { date: addDays(week, -12), text: 'Family dinner' },
+      { date: addDays(week, -4), text: 'Project deadline' },
+      { date: addDays(week, 9), text: 'Travel day, early flight' },
+    ].map((note) => ({ userId, date: fromDateString(note.date), text: note.text })),
+  });
+  const month = fromDateString(monthStart(monthOf(today)));
+  await prisma.todoItem.createMany({
+    data: [
+      { title: 'Book dentist', done: true },
+      { title: 'Renew gym membership', done: true },
+      { title: 'Finish current book', done: false },
+      { title: "Plan next year's goals", done: false },
+      { title: 'Back up laptop', done: false },
+    ].map((todo, sortOrder) => ({
+      userId,
+      month,
+      title: todo.title,
+      sortOrder,
+      doneAt: todo.done ? fromDateString(today) : null,
+    })),
+  });
 }
 
 async function createAccount(

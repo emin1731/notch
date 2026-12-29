@@ -29,6 +29,7 @@ export const LIMITS = {
   timesPerWeek: 7,
   /** How many days back a log can be written or a habit can start. */
   backfillDays: 6,
+  todosPerMonth: 50,
   orderIds: 200,
   batchCores: 20,
 } as const;

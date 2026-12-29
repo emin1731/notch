@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { daysBetween } from '../dates/week.js';
-import { type LocalDate, localDateSchema } from '../dates/local-date.js';
+import { isLocalDate, type LocalDate, localDateSchema } from '../dates/local-date.js';
 import { LOG_LIMITS } from '../progress/progress.js';
 
 const MAX_VALUE = Math.max(...Object.values(LOG_LIMITS));
@@ -36,7 +36,9 @@ export function logRangeIssue(from: LocalDate, to: LocalDate): string | null {
 export const logRangeQuerySchema = z
   .object({ from: localDateSchema.optional(), to: localDateSchema.optional() })
   .superRefine(({ from, to }, ctx) => {
-    const message = from && to ? logRangeIssue(from, to) : null;
+    // A bad date already failed (refine issues don't stop zod); don't do date maths on it.
+    const message =
+      from && to && isLocalDate(from) && isLocalDate(to) ? logRangeIssue(from, to) : null;
     if (message) {
       ctx.addIssue({ code: 'custom', message });
     }

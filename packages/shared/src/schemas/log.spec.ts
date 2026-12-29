@@ -25,6 +25,10 @@ describe('log schemas', () => {
     );
   });
 
+  it('refuses a date that isn’t one, without throwing', () => {
+    expect(logRangeQuerySchema.safeParse({ from: '2026-11-01', to: 'soon' }).success).toBe(false);
+  });
+
   it('logRangeIssue says why, for the API to check a defaulted `to` the same way', () => {
     expect(logRangeIssue('2026-01-01', '2027-01-01')).toBeNull(); // 366 days
     expect(logRangeIssue('2026-01-01', '2027-01-02')).toBe('At most 366 days');

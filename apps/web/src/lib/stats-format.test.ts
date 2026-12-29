@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { streakResetText } from '@/features/habits/copy';
-import { dateRangeText, percent, streakText, totalText } from './stats-format';
+import { dateRangeText, monthText, percent, streakText, totalText } from './stats-format';
 
 describe('stats format', () => {
   it('rounds rates, and says "—" when there was nothing to count', () => {
@@ -37,5 +37,17 @@ describe('stats format', () => {
   it('adds the years only to a range that spans two', () => {
     expect(dateRangeText('2026-10-21', '2026-11-19')).not.toMatch(/2026/);
     expect(dateRangeText('2025-11-20', '2026-11-19')).toMatch(/2025.*2026/);
+  });
+
+  it('names a month with its year, the same in every timezone', () => {
+    // Parsed at UTC midnight: a browser west of UTC must not slip back to November.
+    expect(monthText('2026-12')).toMatch(/2026/);
+    expect(monthText('2026-12')).toBe(
+      new Date(Date.UTC(2026, 11, 1)).toLocaleDateString(undefined, {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }),
+    );
   });
 });

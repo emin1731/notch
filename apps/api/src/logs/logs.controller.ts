@@ -1,9 +1,8 @@
-import { Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, HttpStatus, Post, Put } from '@nestjs/common';
 import {
   type IncrementLogInput,
   incrementLogSchema,
   type LocalDate,
-  localDateSchema,
   type LogDto,
   type LogRangeQuery,
   logRangeQuerySchema,
@@ -14,11 +13,10 @@ import {
 import { CurrentUser } from '../auth/decorators.js';
 import type { AuthUser } from '../auth/request-auth.js';
 import { habitNotFound } from '../common/not-found.js';
+import { DateParam } from '../common/pipes/date-param.js';
 import { IdParam } from '../common/pipes/id-param.js';
-import { ZodBody, ZodQuery, ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { ZodBody, ZodQuery } from '../common/pipes/zod-validation.pipe.js';
 import { LogsService } from './logs.service.js';
-
-const DateParam = (): ParameterDecorator => Param('date', new ZodValidationPipe(localDateSchema));
 
 @Controller('habits/:id/logs')
 export class LogsController {

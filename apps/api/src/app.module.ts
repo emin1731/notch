@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
 import { LoggerModule } from 'nestjs-pino';
 import { AuthModule } from './auth/auth.module.js';
+import { CalendarModule } from './calendar/calendar.module.js';
 import { ClockModule } from './clock/clock.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { ConfigModule } from './config/config.module.js';
@@ -11,9 +12,11 @@ import { HabitsModule } from './habits/habits.module.js';
 import type { Env } from './config/env.schema.js';
 import { HealthModule } from './health/health.module.js';
 import { LogsModule } from './logs/logs.module.js';
+import { NotesModule } from './notes/notes.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { StatsModule } from './stats/stats.module.js';
 import { TodayModule } from './today/today.module.js';
+import { TodosModule } from './todos/todos.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
@@ -48,6 +51,9 @@ import { UsersModule } from './users/users.module.js';
     LogsModule,
     StatsModule,
     TodayModule,
+    NotesModule,
+    TodosModule,
+    CalendarModule,
     HealthModule,
   ],
   providers: [{ provide: APP_FILTER, useClass: AllExceptionsFilter }],

@@ -51,6 +51,8 @@ model User {
   cores    Core[]
   habits   Habit[]
   logs     HabitLog[]
+  notes    DayNote[]
+  todos    TodoItem[]
 }
 
 model Session {
@@ -151,4 +153,34 @@ model HabitLog {
 
   @@unique([habitId, date])
   @@index([userId, date])
+}
+
+/// One line about a user's day, on any date. Not part of any stats.
+model DayNote {
+  id        String   @id @default(uuid())
+  userId    String
+  date      DateTime @db.Date // user-local calendar date
+  text      String // trimmed, 1–200 characters
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+}
+
+/// An item on a month's to-do list, in the order added.
+model TodoItem {
+  id        String    @id @default(uuid())
+  userId    String
+  month     DateTime  @db.Date // the month's first day
+  title     String // trimmed, 1–120 characters
+  doneAt    DateTime? @db.Timestamptz(3)
+  sortOrder Int       @default(0)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, month])
 }
