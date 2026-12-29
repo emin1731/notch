@@ -13,13 +13,15 @@ import {
   Lock,
   Pencil,
   SearchX,
+  Trash2,
   Trophy,
   TriangleAlert,
 } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
 import { BackLink } from '@/components/BackLink';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { CoreChip } from '@/components/CoreChip';
 import { EmptyState } from '@/components/EmptyState';
 import { Badge } from '@/components/ui/badge';
@@ -30,25 +32,23 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useCores } from '@/features/cores/hooks';
 import { Heatmap } from '@/features/stats/Heatmap';
 import { type DayContext, dayStatus } from '@/features/stats/heatmap-model';
-import { useHabitStats, useRangeParam, useSetLog, useTargetHistory } from '@/features/stats/hooks';
+import { useHabitStats, useRangeParam, useSetLog } from '@/features/stats/hooks';
 import { Kpi, Panel, RangeControl } from '@/features/stats/StatParts';
-import { levelUpsInWindow } from '@/features/stats/stats-model';
-import { TargetHistoryChart } from '@/features/stats/TargetHistoryChart';
 import { earliestDate } from '@/features/today/today-model';
 import { isApiError } from '@/lib/api-client';
 import { apiErrorMessage } from '@/lib/forms';
 import { formatTarget, scheduleText } from '@/lib/habit-format';
 import { percent, shortDate, streakText, totalText } from '@/lib/stats-format';
-import { streakResetText } from './copy';
+import { DELETE_HABIT_TEXT, streakResetText } from './copy';
 import { useToday } from '@/lib/use-today';
-import { useArchiveHabit, useHabit } from './hooks';
+import { useArchiveHabit, useDeleteHabit, useHabit } from './hooks';
 
 const HABIT_RANGES = ['30d', '90d', '365d'] as const satisfies readonly StatsRange[];
 
 /** How many recent days the log list shows (plan 7.5). */
 const LOG_DAYS = 14;
 
-/** `/habits/:habitId`: the habit's numbers, calendar, target history and recent logs. */
+/** `/habits/:habitId`: the habit's numbers, calendar and recent logs. */
 export default function HabitPage() {
   const { habitId = '' } = useParams();
   const habit = useHabit(habitId);
@@ -92,17 +92,21 @@ export default function HabitPage() {
 function HabitDetail({ habit }: { habit: HabitDetailDto }) {
   const [range, setRange] = useRangeParam(HABIT_RANGES, '30d');
   const stats = useHabitStats(habit.id, range);
-  const history = useTargetHistory(habit.id);
   const cores = useCores(true);
   const today = useToday();
   const core = cores.data?.find((candidate) => candidate.id === habit.coreId);
   const archived = habit.archivedAt !== null;
   const archive = useArchiveHabit();
+  const navigate = useNavigate();
+  const remove = useDeleteHabit({
+    onDeleted: () => {
+      toast.success(`${habit.name} is deleted.`);
+      void navigate('/cores', { replace: true });
+    },
+  });
+  const [deleting, setDeleting] = useState(false);
   const weekly = habit.scheduleType === 'TIMES_PER_WEEK';
   const context: DayContext = { habit, weekly, today };
-  const levelUps = stats.data && history.data ? levelUpsInWindow(history.data, stats.data) : null;
-  // A daily toggle has no target to change.
-  const hasTarget = habit.type !== 'TOGGLE' || weekly;
 
   return (
     <>
@@ -139,8 +143,27 @@ function HabitDetail({ habit }: { habit: HabitDetailDto }) {
               {archived ? <ArchiveRestore /> : <Archive />}
               {archived ? 'Unarchive' : 'Archive'}
             </Button>
+            <Button
+              variant="surface"
+              size="sm"
+              aria-label="Delete"
+              className="text-destructive"
+              onClick={() => setDeleting(true)}
+            >
+              <Trash2 />
+              <span className="hidden sm:inline">Delete</span>
+            </Button>
           </div>
         </div>
+        <ConfirmDialog
+          open={deleting}
+          onOpenChange={setDeleting}
+          title={`Delete ${habit.name}?`}
+          description={DELETE_HABIT_TEXT}
+          confirmLabel="Delete habit"
+          destructive
+          onConfirm={() => remove.mutateAsync(habit)}
+        />
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-3xl font-bold tracking-tight">{habit.name}</h1>
           {archived && <Badge variant="secondary">Archived</Badge>}
@@ -190,24 +213,16 @@ function HabitDetail({ habit }: { habit: HabitDetailDto }) {
           </EmptyState>
         ) : (
           <>
-            <dl aria-label="Totals" className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+            <dl aria-label="Totals" className="grid grid-cols-2 gap-4">
               <Kpi
                 label="Completion"
                 value={percent(stats.data.rate)}
                 detail={`${stats.data.hits} of ${stats.data.occurrences} ${weekly ? 'sessions' : 'days'}`}
               />
               <Kpi label="Total logged" value={totalText(habit, stats.data.totalValue)} />
-              <Kpi
-                label="Level-ups"
-                value={levelUps === null ? '—' : String(levelUps)}
-                detail="in this range"
-              />
             </dl>
             {stats.data.heatmap.length > 0 && (
               <Heatmap days={stats.data.heatmap} color={core?.color ?? 'slate'} context={context} />
-            )}
-            {hasTarget && history.data && (
-              <TargetHistoryChart stats={stats.data} history={history.data} habit={habit} />
             )}
             <RecentLogs
               habit={habit}

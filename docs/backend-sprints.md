@@ -8,6 +8,8 @@ The plan is still the source of truth for behaviour; this is the order of work.
 
 > **Update, 2026-11-22:** goals and milestones were removed from the product after these sprints. Every habit still belongs to one core, and that's the whole structure now. The parts below about goals and milestones (most of S2, and mentions in other sprints) are kept as a record of what was built; the [plan](habit-tracker-implementation-plan.md) describes the product as it is.
 
+> **Update, 2026-12-27:** Levels (adaptive difficulty), the weekly review and undo were removed. Targets now change only when edited; each edit is still recorded so past days keep their values. The parts below about levels, reviews and undo (all of S5, and mentions in other sprints) are kept as a record of what was built.
+
 **Ground rules for every sprint**
 
 - Shared domain logic is written **before** the API code that uses it, test-first, with `now` passed in.

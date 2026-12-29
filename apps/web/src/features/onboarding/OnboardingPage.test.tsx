@@ -129,10 +129,7 @@ describe('onboarding', () => {
     await user.click(within(habitDialog).getByRole('button', { name: 'Add habit' }));
     expect(within(music).getByRole('list')).toHaveTextContent('Scales · 3 rounds · Every 2 days');
     expect(screen.getByText('2 habits picked.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-
-    // Step 3, then Start.
-    await heading('How levels work');
+    expect(screen.getByText('Step 2 of 2')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Start' }));
 
     await heading('Today');
@@ -183,7 +180,6 @@ describe('onboarding', () => {
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await heading('Your first habits');
     await user.click(screen.getByRole('button', { name: 'Skip for now' }));
-    await user.click(await screen.findByRole('button', { name: 'Start' }));
 
     await heading('Today');
     expect(api.calls.map((call) => call.path)).toEqual(['/cores/batch', '/me/onboarding/complete']);
@@ -206,8 +202,8 @@ describe('onboarding', () => {
     expect(screen.queryByText(warning)).not.toBeInTheDocument();
     await user.click(suggestions[5]!);
     expect(screen.getByText(warning)).toBeInTheDocument();
-    // A suggestion only: the next step is still open.
-    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    // A suggestion only: starting is still open.
+    expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
   });
 
   it('retries a failed habit without creating anything twice', async () => {
@@ -220,7 +216,6 @@ describe('onboarding', () => {
     await heading('Your first habits');
     await user.click(screen.getByRole('button', { name: /^Meditate/ }));
     await user.click(screen.getByRole('button', { name: /^Journal/ }));
-    await user.click(screen.getByRole('button', { name: 'Next' }));
 
     // The first habit saves, the second fails: back on the habits step, the first one locked.
     api.calls.length = 0;
@@ -283,11 +278,34 @@ describe('onboarding', () => {
     const user = userEvent.setup();
     renderApp('/onboarding');
 
-    await heading('How levels work');
-    expect(screen.getByText('Step 3 of 3')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Start' }));
+    await heading('Your first habits');
+    expect(screen.getByText('Step 2 of 2')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Skip for now' }));
     await heading('Today');
     expect(api.calls.map((call) => call.path)).toEqual(['/cores/batch', '/me/onboarding/complete']);
+  });
+
+  it('picks up a draft saved on the step that explained Levels, on the habits', async () => {
+    sessionStorage.setItem(
+      ONBOARDING_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        state: {
+          userId: newUser.id,
+          step: 2,
+          cores: [
+            { key: 'preset:Mind', preset: 'Mind', name: 'Mind', color: 'violet', icon: 'brain' },
+          ],
+          habits: [],
+          created: { cores: {}, habits: {} },
+        },
+      }),
+    );
+    await useOnboarding.persist.rehydrate();
+    renderApp('/onboarding');
+
+    await heading('Your first habits');
+    expect(screen.getByText('Step 2 of 2')).toBeInTheDocument();
   });
 
   it('lets someone with cores already skip the setup', async () => {
@@ -318,7 +336,6 @@ describe('onboarding errors', () => {
     await pickCores(user, 'Mind');
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await user.click(await screen.findByRole('button', { name: 'Skip for now' }));
-    await user.click(await screen.findByRole('button', { name: 'Start' }));
 
     await heading('What do you want to grow in?');
     expect(screen.getByText(/Couldn’t save your cores/)).toBeInTheDocument();

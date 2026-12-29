@@ -1,24 +1,22 @@
 import type { LocalDate } from '../dates/local-date.js';
-import type { TargetChangeKind, TargetField } from '../enums.js';
-import type { ScheduleSnapshot } from '../schedule/is-scheduled.js';
-import { daysToMask, maskToDays } from '../schedule/days.js';
+import type { TargetField } from '../enums.js';
+import { daysToMask, maskToDays } from './days.js';
+import type { ScheduleSnapshot } from './is-scheduled.js';
 
+/** A manual edit of a habit's target or schedule, in effect from `effectiveFrom`. */
 export interface ChangeLite {
-  kind: TargetChangeKind;
   field: TargetField;
   fromValue: number;
   toValue: number;
   effectiveFrom: LocalDate;
-  /** Undone changes are treated as if they never happened. */
-  undone: boolean;
   /** Orders two changes with the same `effectiveFrom`. */
   createdAt: Date;
 }
 
-/** The changes of `field` that weren't undone, oldest first. */
+/** The changes of `field`, oldest first. */
 function changesOf(field: TargetField, changes: readonly ChangeLite[]): ChangeLite[] {
   return changes
-    .filter((change) => change.field === field && !change.undone)
+    .filter((change) => change.field === field)
     .toSorted(
       (a, b) =>
         a.effectiveFrom.localeCompare(b.effectiveFrom) ||

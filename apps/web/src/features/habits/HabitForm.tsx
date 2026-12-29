@@ -1,19 +1,15 @@
 import {
-  adaptiveApplicable,
   type CoreDto,
   createHabitSchema,
   type HabitDto,
   type HabitType,
   LIMITS,
-  PROGRESSION_CONFIG,
-  progressingField,
   type ScheduleType,
-  type StepType,
   type TimeOfDay,
 } from '@notch/shared';
 import { Info } from 'lucide-react';
-import { type BaseSyntheticEvent, type ReactNode, useId, useState } from 'react';
-import { Controller, type FieldErrors, useForm, useWatch } from 'react-hook-form';
+import { type ReactNode, useId, useState } from 'react';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { FormAlert } from '@/components/form/FormAlert';
 import { SelectField } from '@/components/form/SelectField';
@@ -23,8 +19,6 @@ import { Stepper } from '@/components/Stepper';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import { WeekdayPicker } from '@/components/WeekdayPicker';
 import { applyServerError } from '@/lib/forms';
 import { intervalText } from '@/lib/habit-format';
@@ -36,9 +30,8 @@ import {
   habitFormResolver,
   type HabitFormField,
   type HabitFormValues,
-  manualChangeNote,
+  editNote,
   minutesHint,
-  previewText,
   resetForSchedule,
   resetForType,
   startDateRange,
@@ -61,9 +54,6 @@ const EDITABLE_SCHEDULE: Record<ScheduleType, string> = {
   TIMES_PER_WEEK: 'its count',
 };
 
-/** The level settings, which only show while Levels are on, by their labels. */
-const LEVEL_FIELDS = { stepValue: 'Step', minTarget: 'Lowest', maxTarget: 'Highest' } as const;
-
 const FIELDS: HabitFormField[] = [
   'name',
   'coreId',
@@ -75,10 +65,6 @@ const FIELDS: HabitFormField[] = [
   'timesPerWeek',
   'intervalDays',
   'timeOfDay',
-  'stepType',
-  'stepValue',
-  'minTarget',
-  'maxTarget',
   'startDate',
 ];
 
@@ -120,8 +106,6 @@ export function HabitForm({
     scheduleHint: useId(),
     days: useId(),
     time: useId(),
-    levels: useId(),
-    step: useId(),
   };
 
   const patch = (changes: Partial<HabitFormValues>) => {
@@ -129,30 +113,6 @@ export function HabitForm({
       form.setValue(field as HabitFormField, value as never, { shouldDirty: true });
     }
     form.clearErrors();
-  };
-
-  /**
-   * RHF shows and focuses field errors itself, but can't on the step and limits when they sit in
-   * the closed "Advanced: limits" (opened here, so its focus lands) or aren't rendered (Levels
-   * off). Those go in the form's alert rather than vanishing.
-   */
-  const onInvalid = (errors: FieldErrors<HabitFormValues>, event?: BaseSyntheticEvent) => {
-    const formElement = event?.target instanceof HTMLFormElement ? event.target : null;
-    const unseen: string[] = [];
-    for (const [field, label] of Object.entries(LEVEL_FIELDS)) {
-      const message = errors[field as keyof typeof LEVEL_FIELDS]?.message;
-      if (!message) {
-        continue;
-      }
-      const input = formElement?.querySelector(`[name="${field}"]`);
-      const details = input?.closest('details');
-      if (!input) {
-        unseen.push(`${label}: ${message}`);
-      } else if (details && !details.open) {
-        details.open = true;
-      }
-    }
-    setFormError(unseen.length > 0 ? unseen.join(' ') : null);
   };
 
   const onSubmit = form.handleSubmit(async (submitted) => {
@@ -174,18 +134,10 @@ export function HabitForm({
         applyServerError(form, error, { fields: FIELDS, fieldForPath: formFieldForPath }),
       );
     }
-  }, onInvalid);
+  });
 
-  const applicable = adaptiveApplicable(values);
-  const frequency = progressingField(values) === 'TIMES_PER_WEEK';
-  const preview = previewText(values);
-  const boundUnit = frequency
-    ? 'times a week'
-    : values.type === 'DURATION'
-      ? 'minutes'
-      : values.unit || 'units';
   const range = startDateRange(today);
-  const note = editing ? manualChangeNote(habit, values) : null;
+  const note = editing ? editNote(habit, values) : null;
 
   return (
     <form
@@ -333,7 +285,7 @@ export function HabitForm({
                     value={field.value}
                     onChange={field.onChange}
                     min={1}
-                    max={PROGRESSION_CONFIG.maxTimesPerWeek}
+                    max={LIMITS.timesPerWeek}
                     format={(n) => `${n}× a week`}
                     label="times a week"
                   />
@@ -374,83 +326,6 @@ export function HabitForm({
           )}
         </Section>
 
-        <Section title="Levels" plain={dialog}>
-          {applicable ? (
-            <>
-              <div className="flex items-start gap-3">
-                <Controller
-                  control={form.control}
-                  name="adaptiveEnabled"
-                  render={({ field }) => (
-                    <Switch
-                      id={ids.levels}
-                      checked={field.value}
-                      onCheckedChange={field.onChange}
-                      aria-describedby={`${ids.levels}-hint`}
-                      className="mt-0.5"
-                    />
-                  )}
-                />
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor={ids.levels}>Adjust the target as I go</Label>
-                  <FieldDescription id={`${ids.levels}-hint`}>
-                    Two strong weeks raise it; a rough week eases it. You can undo any change.
-                  </FieldDescription>
-                </div>
-              </div>
-
-              {values.adaptiveEnabled && (
-                <>
-                  {frequency ? (
-                    <p className="text-sm text-muted-foreground">
-                      It moves one time a week at a time.
-                    </p>
-                  ) : (
-                    <StepFields form={form} values={values} labelId={ids.step} />
-                  )}
-                  <details className="group rounded-2xl bg-muted px-4 py-3">
-                    <summary className="cursor-pointer text-sm font-medium">
-                      Advanced: limits
-                    </summary>
-                    <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                      <TextField
-                        control={form.control}
-                        name="minTarget"
-                        label={`Lowest (${boundUnit})`}
-                        type="number"
-                        inputMode="numeric"
-                        min={1}
-                        parse={parseNumber}
-                        description={editing ? undefined : 'Empty: half the starting target.'}
-                      />
-                      <TextField
-                        control={form.control}
-                        name="maxTarget"
-                        label={`Highest (${boundUnit})`}
-                        type="number"
-                        inputMode="numeric"
-                        min={1}
-                        parse={parseNumber}
-                        description={frequency ? 'At most 7.' : 'Empty: no limit.'}
-                      />
-                    </div>
-                  </details>
-                  {preview && (
-                    <p aria-live="polite" className="rounded-lg bg-muted px-3 py-2 text-sm">
-                      {preview}
-                    </p>
-                  )}
-                </>
-              )}
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Levels work on how often you do a yes/no habit. Switch the schedule to “Times a week”
-              to use them.
-            </p>
-          )}
-        </Section>
-
         {note && (
           <Alert>
             <Info aria-hidden="true" />
@@ -480,56 +355,6 @@ export function HabitForm({
         </Button>
       </div>
     </form>
-  );
-}
-
-function StepFields({
-  form,
-  values,
-  labelId,
-}: {
-  form: ReturnType<typeof useForm<HabitFormValues>>;
-  values: HabitFormValues;
-  labelId: string;
-}) {
-  const unit = values.type === 'DURATION' ? 'minutes' : values.unit || 'units';
-  return (
-    <div className="flex flex-col gap-3">
-      <FieldLabel id={labelId}>Step</FieldLabel>
-      <Controller
-        control={form.control}
-        name="stepType"
-        render={({ field }) => (
-          <SegmentedControl<StepType>
-            value={field.value}
-            onChange={(stepType) => {
-              field.onChange(stepType);
-              form.setValue(
-                'stepValue',
-                stepType === 'PERCENT' ? PROGRESSION_CONFIG.defaultStepPercent : null,
-              );
-              form.clearErrors('stepValue');
-            }}
-            options={[
-              { value: 'PERCENT', label: 'Percent' },
-              { value: 'ABSOLUTE', label: 'Fixed amount' },
-            ]}
-            aria-labelledby={labelId}
-            className="sm:max-w-xs"
-          />
-        )}
-      />
-      <TextField
-        control={form.control}
-        name="stepValue"
-        label={values.stepType === 'PERCENT' ? 'Step (%)' : `Step (${unit})`}
-        type="number"
-        inputMode="numeric"
-        min={1}
-        parse={parseNumber}
-        className="sm:max-w-40"
-      />
-    </div>
   );
 }
 

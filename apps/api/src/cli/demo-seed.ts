@@ -1,9 +1,7 @@
 import type { INestApplicationContext } from '@nestjs/common';
 import {
-  adaptiveApplicable,
   addDays,
   daysToMask,
-  defaultMinTarget,
   fromDateString,
   isoWeekday,
   isScheduledOn,
@@ -11,13 +9,11 @@ import {
   longestStreak,
   scheduleOn,
   targetOn,
-  weekRange,
   weekStartOf,
 } from '@notch/shared';
 import type { HabitType, ScheduleType, TimeOfDay } from '../generated/prisma/client.js';
 import { historyOf, scheduleOf, toChangeLite } from '../habits/habit-history.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { ReviewsService } from '../reviews/reviews.service.js';
 
 export const DEMO_USERNAME = 'demo';
 export const DEMO_PASSWORD = 'demo-password';
@@ -25,7 +21,7 @@ export const DEMO_PASSWORD = 'demo-password';
 interface DayContext {
   today: LocalDate;
   due: boolean;
-  /** The target in effect on the day, after any level-up or deload. */
+  /** The target in effect on the day, after any edit. */
   target: number;
 }
 
@@ -34,7 +30,7 @@ interface DemoHabit {
   core: 'Health' | 'Mind' | 'Career';
   type: HabitType;
   unit?: string;
-  /** The starting target. Adaptive habits move from here as the reviews run. */
+  /** The current target. */
   target: number;
   scheduleType: ScheduleType;
   daysOfWeek?: number[];
@@ -42,9 +38,6 @@ interface DemoHabit {
   /** DAILY only, defaults to 1. */
   intervalDays?: number;
   timeOfDay: TimeOfDay;
-  /** Levels. Off by default, as for a new habit. */
-  adaptiveEnabled?: boolean;
-  maxTarget?: number;
   /** A manual edit partway through: before `from` the old value applied. */
   edit?: { field: 'TARGET_VALUE' | 'DAYS_OF_WEEK'; from: LocalDate; oldValue: number };
   /** The day's logged value, or undefined for no log. */
@@ -53,10 +46,8 @@ interface DemoHabit {
 
 /**
  * The demo account's habits and what was logged each day, relative to `today`. Every type and
- * schedule appears (Run is every 2 days), one target edit and one weekday edit happen partway
- * through, and the weekly reviews produce real changes: Meditate levels up twice (480 → 540 →
- * 600 s, its max), Deep work levels up twice (3000 → 3300 → 3600 s, its max) and deloads back to
- * 3300 after a weak last week.
+ * schedule appears (Run is every 2 days), and one target edit and one weekday edit happen partway
+ * through.
  */
 function demoHabits(today: LocalDate): DemoHabit[] {
   const week = weekStartOf(today);
@@ -82,7 +73,6 @@ function demoHabits(today: LocalDate): DemoHabit[] {
       target: 25,
       scheduleType: 'DAILY',
       timeOfDay: 'EVENING',
-      adaptiveEnabled: false,
       edit: { field: 'TARGET_VALUE', from: addDays(week, -14), oldValue: 20 },
       // 10 pages yesterday (a miss), nothing yet today.
       value: (date, ctx) =>
@@ -92,9 +82,7 @@ function demoHabits(today: LocalDate): DemoHabit[] {
       name: 'Meditate',
       core: 'Mind',
       type: 'DURATION',
-      target: 480,
-      adaptiveEnabled: true,
-      maxTarget: 600,
+      target: 600,
       scheduleType: 'DAILY',
       timeOfDay: 'MORNING',
       // Half done today.
@@ -105,8 +93,6 @@ function demoHabits(today: LocalDate): DemoHabit[] {
       core: 'Health',
       type: 'TOGGLE',
       target: 1,
-      adaptiveEnabled: true,
-      maxTarget: 3,
       scheduleType: 'TIMES_PER_WEEK',
       timesPerWeek: 3,
       timeOfDay: 'ANYTIME',
@@ -120,8 +106,6 @@ function demoHabits(today: LocalDate): DemoHabit[] {
       type: 'COUNT',
       unit: 'reps',
       target: 30,
-      adaptiveEnabled: true,
-      maxTarget: 30,
       scheduleType: 'SPECIFIC_DAYS',
       daysOfWeek: [1, 3, 5],
       timeOfDay: 'ANYTIME',
@@ -133,9 +117,7 @@ function demoHabits(today: LocalDate): DemoHabit[] {
       name: 'Deep work',
       core: 'Career',
       type: 'DURATION',
-      target: 3000,
-      adaptiveEnabled: true,
-      maxTarget: 3600,
+      target: 3600,
       scheduleType: 'TIMES_PER_WEEK',
       timesPerWeek: 4,
       timeOfDay: 'AFTERNOON',
@@ -177,33 +159,19 @@ export interface SeedDemoOptions {
   today: LocalDate;
   timezone: string;
   passwordHash: string;
-  /**
-   * Stop at the end of last week, before its review: the state on a Monday before the first
-   * visit. Otherwise the history runs through `today`.
-   */
-  pendingMonday?: boolean;
 }
 
 /**
- * Creates the demo user (replacing an existing one) with 8 weeks of history. The history is
- * simulated week by week, running the real weekly review every Monday, so its reviews, level-ups
- * and deloads are exactly what the app would have produced. Deterministic for a given `today`.
+ * Creates the demo user (replacing an existing one) with 8 weeks of history through `today`.
+ * Deterministic for a given `today`.
  */
 export async function seedDemo(
   app: INestApplicationContext,
-  {
-    username = DEMO_USERNAME,
-    today,
-    timezone,
-    passwordHash,
-    pendingMonday = false,
-  }: SeedDemoOptions,
+  { username = DEMO_USERNAME, today, timezone, passwordHash }: SeedDemoOptions,
 ): Promise<{ userId: string; habitIds: Record<string, string> }> {
   const prisma = app.get(PrismaService);
-  const reviews = app.get(ReviewsService);
   const specs = demoHabits(today);
   const start = addDays(weekStartOf(today), -56);
-  const lastDay = pendingMonday ? addDays(weekStartOf(today), -1) : today;
 
   const { userId, habitIds } = await createAccount(prisma, specs, {
     username,
@@ -213,55 +181,42 @@ export async function seedDemo(
   });
   const specByHabitId = new Map(specs.map((spec) => [habitIds[spec.name]!, spec]));
 
-  for (let monday = start; monday <= lastDay; monday = addDays(monday, 7)) {
-    if (monday > start) {
-      await reviews.runForUser(userId, addDays(monday, -7));
-    }
-    const habits = await prisma.habit.findMany({
-      where: { userId },
-      include: { targetChanges: true },
-    });
-    const logs = [];
-    for (const date of weekRange(monday).filter((day) => day <= lastDay)) {
-      for (const habit of habits) {
-        const changes = habit.targetChanges.map(toChangeLite);
-        const target = targetOn(date, habit.targetValue, changes);
-        const due = isScheduledOn(scheduleOn(date, scheduleOf(habit), changes), date);
-        const value = specByHabitId.get(habit.id)!.value(date, { today, due, target });
-        if (value !== undefined && value > 0) {
-          logs.push({
-            habitId: habit.id,
-            userId,
-            date: fromDateString(date),
-            value,
-            targetSnapshot: target,
-          });
-        }
+  const habits = await prisma.habit.findMany({
+    where: { userId },
+    include: { targetChanges: true },
+  });
+  const logs = [];
+  for (let date = start; date <= today; date = addDays(date, 1)) {
+    for (const habit of habits) {
+      const changes = habit.targetChanges.map(toChangeLite);
+      const target = targetOn(date, habit.targetValue, changes);
+      const due = isScheduledOn(scheduleOn(date, scheduleOf(habit), changes), date);
+      const value = specByHabitId.get(habit.id)!.value(date, { today, due, target });
+      if (value !== undefined && value > 0) {
+        logs.push({
+          habitId: habit.id,
+          userId,
+          date: fromDateString(date),
+          value,
+          targetSnapshot: target,
+        });
       }
     }
-    await prisma.habitLog.createMany({ data: logs });
   }
+  await prisma.habitLog.createMany({ data: logs });
 
-  const habits = await prisma.habit.findMany({
+  const withLogs = await prisma.habit.findMany({
     where: { userId },
     include: { targetChanges: true, logs: true },
   });
-  for (const habit of habits) {
+  for (const habit of withLogs) {
     await prisma.habit.update({
       where: { id: habit.id },
       data: {
-        longestStreak: longestStreak(historyOf(habit, habit.targetChanges, habit.logs), lastDay),
+        longestStreak: longestStreak(historyOf(habit, habit.targetChanges, habit.logs), today),
       },
     });
   }
-  const latest = await prisma.weeklyReview.findFirst({
-    where: { userId },
-    orderBy: { weekStart: 'desc' },
-  });
-  await prisma.weeklyReview.updateMany({
-    where: { userId, ...(latest && { id: { not: latest.id } }) },
-    data: { seenAt: new Date() },
-  });
   return { userId, habitIds };
 }
 
@@ -301,18 +256,6 @@ async function createAccount(
 
     const habitIds: Record<string, string> = {};
     for (const [sortOrder, spec] of specs.entries()) {
-      const shape = { type: spec.type, scheduleType: spec.scheduleType };
-      const settings = {
-        ...shape,
-        stepType: 'PERCENT' as const,
-        stepValue: 10,
-        minTarget: null,
-        maxTarget: null,
-      };
-      const initial =
-        spec.scheduleType === 'TIMES_PER_WEEK' && spec.type === 'TOGGLE'
-          ? spec.timesPerWeek!
-          : spec.target;
       const habit = await tx.habit.create({
         data: {
           userId: user.id,
@@ -321,17 +264,11 @@ async function createAccount(
           type: spec.type,
           unit: spec.unit ?? null,
           targetValue: spec.target,
-          initialTargetValue:
-            spec.edit?.field === 'TARGET_VALUE' ? spec.edit.oldValue : spec.target,
           scheduleType: spec.scheduleType,
           daysOfWeek: spec.daysOfWeek ?? [],
           timesPerWeek: spec.timesPerWeek ?? null,
           intervalDays: spec.scheduleType === 'DAILY' ? (spec.intervalDays ?? 1) : null,
-          initialTimesPerWeek: spec.timesPerWeek ?? null,
           timeOfDay: spec.timeOfDay,
-          adaptiveEnabled: spec.adaptiveEnabled ?? false,
-          minTarget: adaptiveApplicable(shape) ? defaultMinTarget(settings, initial) : null,
-          maxTarget: spec.maxTarget ?? null,
           startDate: fromDateString(ctx.start),
           sortOrder,
         },
@@ -340,7 +277,6 @@ async function createAccount(
         await tx.targetChange.create({
           data: {
             habitId: habit.id,
-            kind: 'MANUAL',
             field: spec.edit.field,
             fromValue: spec.edit.oldValue,
             toValue:

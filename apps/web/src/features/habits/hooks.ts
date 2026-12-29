@@ -48,12 +48,18 @@ export function useArchiveHabit() {
   });
 }
 
-export function useDeleteHabit() {
+/**
+ * `onDeleted` runs before the cache forgets the habit, so a page showing it can leave first
+ * instead of refetching it into a 404.
+ */
+export function useDeleteHabit({ onDeleted }: { onDeleted?: (habit: HabitDto) => void } = {}) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (habit: HabitDto) => habitsApi.delete(habit.id),
     onSuccess: (_, habit) => {
+      onDeleted?.(habit);
       client.removeQueries({ queryKey: queryKeys.habit(habit.id) });
+      client.removeQueries({ queryKey: queryKeys.stats.habitAll(habit.id) });
       return invalidate.habitChange(client);
     },
   });

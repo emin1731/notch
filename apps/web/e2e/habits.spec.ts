@@ -36,13 +36,9 @@ test('create one habit of each type, then edit a target', async ({ page }) => {
     await expect(page).toHaveURL('/cores');
   };
 
-  // Yes/no, three times a week, with Levels switched on and their preview.
+  // Yes/no, three times a week.
   await addHabit('Vitamins');
   await dialog.getByRole('radio', { name: 'Times a week' }).click();
-  await dialog.getByRole('switch', { name: 'Adjust the target as I go' }).click();
-  await expect(
-    dialog.getByText("If you're consistent: 3× → 4× → 5× → 6× a week over the next 6 weeks."),
-  ).toBeVisible();
   await add();
 
   // Count, on some days, with a unit.
@@ -66,14 +62,11 @@ test('create one habit of each type, then edit a target', async ({ page }) => {
   await expect(health.getByRole('link', { name: /Read\s*Mon, Wed, Fri · 20 pages/ })).toBeVisible();
   await expect(health.getByRole('link', { name: /Meditate\s*Every day · 30 min/ })).toBeVisible();
 
-  // With Levels on, a new target counts as a manual change. Saving goes back to Cores.
+  // Editing the target; saving goes back to Cores.
   await health.getByRole('button', { name: 'Meditate actions' }).click();
   await page.getByRole('menuitem', { name: 'Edit' }).click();
   await expect(page.getByRole('radio', { name: 'Count' })).toBeDisabled();
   await page.getByLabel('Target (minutes)').fill('45');
-  await expect(page.getByText(/This counts as a manual change/)).toBeHidden();
-  await page.getByRole('switch', { name: 'Adjust the target as I go' }).click();
-  await expect(page.getByText(/This counts as a manual change/)).toBeVisible();
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page).toHaveURL('/cores');
   await expect(health.getByRole('link', { name: /Meditate\s*Every day · 45 min/ })).toBeVisible();

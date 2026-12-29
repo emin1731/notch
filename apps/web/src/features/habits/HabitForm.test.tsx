@@ -40,13 +40,8 @@ function setup() {
     name: 'Morning run',
     type: 'DURATION',
     targetValue: 1800,
-    initialTargetValue: 1800,
     scheduleType: 'SPECIFIC_DAYS',
     daysOfWeek: [1, 3, 5],
-    adaptiveEnabled: true,
-    stepType: 'ABSOLUTE',
-    stepValue: 300,
-    minTarget: 900,
   });
   const plants = fakeHabit({ coreId: career.id, name: 'Water plants', intervalDays: 2 });
   const api = mockStructureApi({ cores: [health, career], habits: [run, plants] });
@@ -79,9 +74,6 @@ describe('habit form: creating', () => {
 
     const dialog = await openNew(user, 'Career');
     expect(within(dialog).getByLabelText('Core')).toHaveValue(career.id);
-    expect(
-      within(dialog).getByText(/Levels work on how often you do a yes\/no habit/),
-    ).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText('Name'), 'Vitamins');
     await submit(user);
 
@@ -103,9 +95,6 @@ describe('habit form: creating', () => {
       intervalDays: 1,
       daysOfWeek: [],
       timesPerWeek: null,
-      adaptiveEnabled: false,
-      minTarget: null,
-      maxTarget: null,
     });
   });
 
@@ -273,7 +262,7 @@ describe('habit form: creating', () => {
     });
   });
 
-  it('creates a duration habit times a week, in seconds, with a fixed step and limits', async () => {
+  it('creates a duration habit times a week, in seconds', async () => {
     const { api } = setup();
     const user = userEvent.setup();
     renderApp('/cores');
@@ -288,14 +277,6 @@ describe('habit form: creating', () => {
     await user.click(radio('Times a week'));
     await user.click(screen.getByRole('button', { name: 'More times a week' }));
     expect(screen.getByText('4× a week')).toBeInTheDocument();
-    // Levels are off for a new habit; their settings show once they're on.
-    expect(screen.queryByText('Step')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('switch', { name: 'Adjust the target as I go' }));
-    await user.click(radio('Fixed amount'));
-    await user.type(screen.getByLabelText('Step (minutes)'), '15');
-    await user.click(screen.getByText('Advanced: limits'));
-    await user.type(screen.getByLabelText('Lowest (minutes)'), '30');
-    await user.type(screen.getByLabelText('Highest (minutes)'), '120');
     await user.click(radio('Evening'));
     await submit(user);
 
@@ -306,42 +287,7 @@ describe('habit form: creating', () => {
       scheduleType: 'TIMES_PER_WEEK',
       timesPerWeek: 4,
       timeOfDay: 'EVENING',
-      adaptiveEnabled: true,
-      stepType: 'ABSOLUTE',
-      stepValue: 900,
-      minTarget: 1800,
-      maxTarget: 7200,
     });
-  });
-
-  it('previews the levels with the shared step math, live', async () => {
-    setup();
-    const user = userEvent.setup();
-    renderApp('/cores');
-
-    await openNew(user);
-    await user.click(radio('Duration'));
-    const levels = screen.getByRole('switch', { name: 'Adjust the target as I go' });
-    expect(levels).not.toBeChecked();
-    expect(screen.queryByText(/If you're consistent/)).not.toBeInTheDocument();
-    await user.click(levels);
-    expect(
-      screen.getByText("If you're consistent: 10 → 11 → 12 → 13 min over the next 6 weeks."),
-    ).toBeInTheDocument();
-    const target = screen.getByLabelText('Target (minutes)');
-    await user.clear(target);
-    await user.type(target, '30');
-    expect(
-      screen.getByText("If you're consistent: 30 → 33 → 36 → 40 min over the next 6 weeks."),
-    ).toBeInTheDocument();
-
-    await user.click(radio('Yes / no'));
-    await user.click(radio('Times a week'));
-    expect(
-      screen.getByText("If you're consistent: 3× → 4× → 5× → 6× a week over the next 6 weeks."),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole('switch', { name: 'Adjust the target as I go' }));
-    expect(screen.queryByText(/If you're consistent/)).not.toBeInTheDocument();
   });
 
   it('resets the fields that no longer apply when the type or schedule changes', async () => {
@@ -421,17 +367,14 @@ describe('habit form: editing', () => {
     await heading('Edit habit');
     expect(screen.getByLabelText('Name')).toHaveValue('Morning run');
     expect(screen.getByLabelText('Target (minutes)')).toHaveValue(30);
-    expect(screen.getByLabelText('Step (minutes)')).toHaveValue(5);
     expect(radio('Count')).toBeDisabled();
     expect(radio('Daily')).toBeDisabled();
     expect(screen.getByText('To change the type, create a new habit.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Start date')).not.toBeInTheDocument();
-    expect(screen.queryByText(/This counts as a manual change/)).not.toBeInTheDocument();
 
     await user.clear(screen.getByLabelText('Name'));
     await user.type(screen.getByLabelText('Name'), 'Run');
     await user.click(screen.getByRole('button', { name: 'Tuesday' }));
-    expect(screen.getByText(/This counts as a manual change/)).toBeInTheDocument();
     await submit(user, 'Save changes');
 
     // Opened straight from a link, it lands on the habit's page.
@@ -504,124 +447,5 @@ describe('habit form: editing', () => {
     renderApp('/habits/00000000-0000-4000-8000-999999999999/edit');
 
     expect(await screen.findByText('Habit not found', {}, { timeout: 4000 })).toBeInTheDocument();
-  });
-});
-
-describe('habit form: the level settings never block a save unseen', () => {
-  beforeEach(() => signedIn());
-
-  /** A 20-page habit with a highest of 30 pages. */
-  function withLimit(adaptiveEnabled: boolean) {
-    const health = fakeCore({ name: 'Health' });
-    const read = fakeHabit({
-      coreId: health.id,
-      name: 'Read',
-      type: 'COUNT',
-      targetValue: 20,
-      initialTargetValue: 20,
-      unit: 'pages',
-      adaptiveEnabled,
-      maxTarget: 30,
-    });
-    const api = mockStructureApi({ cores: [health], habits: [read] });
-    return { api, read };
-  }
-  const setTarget = async (user: User, value: string, container: HTMLElement = document.body) => {
-    const target = within(container).getByLabelText('Target', { exact: true });
-    await user.clear(target);
-    await user.type(target, value);
-  };
-
-  it('opens "Advanced: limits" on an error inside it, and focuses the field', async () => {
-    const { api, read } = withLimit(true);
-    const user = userEvent.setup();
-    renderApp(`/habits/${read.id}/edit`);
-
-    await heading('Edit habit');
-    const limits = screen.getByText('Advanced: limits').closest('details')!;
-    expect(limits).not.toHaveAttribute('open');
-    await setTarget(user, '40');
-    await submit(user, 'Save changes');
-
-    await waitFor(() => expect(limits).toHaveAttribute('open'));
-    expect(screen.getByText('The current target is above this maximum')).toBeVisible();
-    await waitFor(() => expect(screen.getByLabelText('Highest (pages)')).toHaveFocus());
-    expect(api.sent('PATCH', `/habits/${read.id}`)).toHaveLength(0);
-  });
-
-  it('with Levels off, drops a stored limit the new target breaks', async () => {
-    const { api, read } = withLimit(false);
-    const user = userEvent.setup();
-    const { router } = renderApp(`/habits/${read.id}/edit`);
-
-    await heading('Edit habit');
-    await setTarget(user, '40');
-    await submit(user, 'Save changes');
-
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/habits/${read.id}`));
-    expect(api.sent('PATCH', `/habits/${read.id}`)[0]?.body).toEqual({
-      targetValue: 40,
-      maxTarget: null,
-    });
-  });
-
-  it('turning Levels off while editing saves too', async () => {
-    const { api, read } = withLimit(true);
-    const user = userEvent.setup();
-    renderApp(`/habits/${read.id}/edit`);
-
-    await heading('Edit habit');
-    await user.click(screen.getByRole('switch', { name: 'Adjust the target as I go' }));
-    await setTarget(user, '40');
-    await submit(user, 'Save changes');
-
-    await waitFor(() => expect(api.sent('PATCH', `/habits/${read.id}`)).toHaveLength(1));
-    expect(api.sent('PATCH', `/habits/${read.id}`)[0]?.body).toEqual({
-      targetValue: 40,
-      adaptiveEnabled: false,
-      maxTarget: null,
-    });
-  });
-
-  it('a new habit with Levels switched back off sends no limits', async () => {
-    const { api } = setup();
-    const user = userEvent.setup();
-    renderApp('/cores');
-
-    const dialog = await openNew(user);
-    await user.type(within(dialog).getByLabelText('Name'), 'Read');
-    await user.click(radio('Count'));
-    await setTarget(user, '10', dialog);
-    const levels = within(dialog).getByRole('switch', { name: 'Adjust the target as I go' });
-    await user.click(levels);
-    await user.click(within(dialog).getByText('Advanced: limits'));
-    await user.type(within(dialog).getByLabelText('Highest (units)'), '15');
-    await user.click(levels);
-    await setTarget(user, '20', dialog);
-    await submit(user);
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(api.sent('POST', '/habits')[0]?.body).toMatchObject({
-      targetValue: 20,
-      adaptiveEnabled: false,
-      minTarget: null,
-      maxTarget: null,
-    });
-  });
-
-  it('puts an error on a hidden setting in the form’s alert', async () => {
-    const { api, run } = setup();
-    const user = userEvent.setup();
-    renderApp(`/habits/${run.id}/edit`);
-
-    await heading('Edit habit');
-    // A fixed step left empty, then Levels off: the step is hidden but still checked.
-    await user.click(radio('Percent'));
-    await user.click(radio('Fixed amount'));
-    await user.click(screen.getByRole('switch', { name: 'Adjust the target as I go' }));
-    await submit(user, 'Save changes');
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(/^Step: /);
-    expect(api.sent('PATCH', `/habits/${run.id}`)).toHaveLength(0);
   });
 });

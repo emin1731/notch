@@ -47,8 +47,6 @@ export function signedIn(user: UserDto = testUser): void {
       HttpResponse.json({
         date: new URL(request.url).searchParams.get('date') ?? todayIn(user.timezone, new Date()),
         dayProgress: null,
-        pendingReview: null,
-        welcomeBack: false,
         groups: [],
         weeklyQuota: [],
       }),

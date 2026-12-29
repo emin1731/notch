@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { addDays } from '../dates/week.js';
 import { habitHistory } from '../progress/history.js';
 import type { LogLite } from '../progress/progress.js';
-import type { ChangeLite } from '../progression/history.js';
+import type { ChangeLite } from '../schedule/history.js';
 import { daysToMask } from '../schedule/days.js';
 import type { ScheduleSnapshot } from '../schedule/is-scheduled.js';
 import { averageRate, rangeStats } from './habit-stats.js';
 import { habitWindow, rangeDates } from './range.js';
-import { buildHeatmap, dailySeries, targetSeries } from './series.js';
+import { buildHeatmap, dailySeries } from './series.js';
 
 // Thursday 2026-11-19; its week starts Monday 11-16. The 7-day range is Fri 11-13 … Thu 11-19.
 const TODAY = '2026-11-19';
@@ -89,12 +89,10 @@ describe('rangeStats', () => {
     const mwf = { ...daily, scheduleType: 'SPECIFIC_DAYS' as const, daysOfWeek: [1, 3, 5] };
     const changes: ChangeLite[] = [
       {
-        kind: 'MANUAL',
         field: 'DAYS_OF_WEEK',
         fromValue: daysToMask([2, 4]),
         toValue: daysToMask([1, 3, 5]),
         effectiveFrom: day(-3),
-        undone: false,
         createdAt: new Date('2026-11-16T08:00:00Z'),
       },
     ];
@@ -150,19 +148,12 @@ describe('dailySeries', () => {
   });
 });
 
-describe('heatmap and target series', () => {
-  const change = (
-    effectiveFrom: string,
-    fromValue: number,
-    toValue: number,
-    undone = false,
-  ): ChangeLite => ({
-    kind: 'LEVEL_UP',
+describe('heatmap', () => {
+  const change = (effectiveFrom: string, fromValue: number, toValue: number): ChangeLite => ({
     field: 'TARGET_VALUE',
     fromValue,
     toValue,
     effectiveFrom,
-    undone,
     createdAt: new Date(`${effectiveFrom}T06:00:00Z`),
   });
 
@@ -185,21 +176,5 @@ describe('heatmap and target series', () => {
       hit: true,
       scheduled: false,
     });
-  });
-
-  it('steps at each change inside the window, ignoring undone ones', () => {
-    const changes = [
-      change('2026-10-05', 20, 22),
-      change('2026-10-19', 22, 24, true),
-      change('2026-11-02', 22, 25),
-    ];
-    expect(targetSeries('TARGET_VALUE', 25, changes, { from: '2026-09-21', to: TODAY })).toEqual([
-      { date: '2026-09-21', target: 20 },
-      { date: '2026-10-05', target: 22 },
-      { date: '2026-11-02', target: 25 },
-    ]);
-    expect(targetSeries('TARGET_VALUE', 25, changes, RANGE_7D)).toEqual([
-      { date: '2026-11-13', target: 25 },
-    ]);
   });
 });

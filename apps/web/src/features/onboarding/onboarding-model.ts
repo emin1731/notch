@@ -44,7 +44,7 @@ export interface SubmitFailure {
 export const STEP_OF_PHASE: Record<SubmitPhase, number> = {
   cores: 0,
   habits: 1,
-  complete: 2,
+  complete: 1,
 };
 
 export const presetKey = (name: CorePresetName) => `preset:${name}`;

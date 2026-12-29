@@ -1,10 +1,4 @@
-import {
-  type HabitTemplate,
-  type HabitType,
-  LIMITS,
-  PROGRESSION_CONFIG,
-  type ScheduleType,
-} from '@notch/shared';
+import { type HabitTemplate, type HabitType, LIMITS, type ScheduleType } from '@notch/shared';
 import { useId } from 'react';
 import { Controller, type Resolver, useForm, useWatch } from 'react-hook-form';
 import { SelectField } from '@/components/form/SelectField';
@@ -33,7 +27,7 @@ const DRAFT_CORE_ID = '00000000-0000-4000-8000-000000000000';
 
 /**
  * The habit form's essentials (name, core, type, target, schedule) for onboarding. Validation is
- * the full form's, so what it adds the API accepts; levels stay off (they're opt-in).
+ * the full form's, so what it adds the API accepts.
  */
 export function CompactHabitForm({
   cores,
@@ -185,7 +179,7 @@ export function CompactHabitForm({
                   value={field.value}
                   onChange={field.onChange}
                   min={1}
-                  max={PROGRESSION_CONFIG.maxTimesPerWeek}
+                  max={LIMITS.timesPerWeek}
                   format={(n) => `${n}× a week`}
                   label="times a week"
                 />

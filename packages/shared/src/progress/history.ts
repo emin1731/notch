@@ -1,5 +1,5 @@
 import type { LocalDate } from '../dates/local-date.js';
-import type { ChangeLite } from '../progression/history.js';
+import type { ChangeLite } from '../schedule/history.js';
 import type { ScheduleSnapshot } from '../schedule/is-scheduled.js';
 import type { LogLite } from './progress.js';
 

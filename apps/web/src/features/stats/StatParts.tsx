@@ -43,21 +43,16 @@ export function RangeControl<T extends StatsRange>({
 export function Kpi({
   label,
   value,
-  valueLabel,
   detail,
 }: {
   label: string;
   value: string;
-  /** What `value` says, when its symbols don't read well aloud. */
-  valueLabel?: string;
   detail?: ReactNode;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1 rounded-3xl bg-card p-5 sm:p-6">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-3xl font-bold tracking-tight tabular-nums" aria-label={valueLabel}>
-        {value}
-      </dd>
+      <dd className="text-3xl font-bold tracking-tight tabular-nums">{value}</dd>
       {detail && <dd className="truncate text-sm text-muted-foreground">{detail}</dd>}
     </div>
   );

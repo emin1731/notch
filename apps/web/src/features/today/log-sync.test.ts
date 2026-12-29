@@ -17,8 +17,6 @@ function setup(options: { writeDelayMs?: number } = {}) {
   const day: TodayResponse = {
     date,
     dayProgress: 0,
-    pendingReview: null,
-    welcomeBack: false,
     groups: [{ timeOfDay: 'ANYTIME', habits: [water] }],
     weeklyQuota: [],
   };

@@ -4,13 +4,13 @@ import {
   computeProgress,
   currentStreak,
   fromDateString,
+  LIMITS,
   type LocalDate,
   type LogDto,
   type LogRangeQuery,
   logRangeIssue,
   type LogWriteResult,
   maxLogValue,
-  PROGRESSION_CONFIG,
   targetOn,
   todayIn,
   toDateString,
@@ -25,7 +25,6 @@ import type { Habit, HabitLog, Prisma, TargetChange } from '../generated/prisma/
 import { toChangeLite } from '../habits/habit-history.js';
 import { lockOwnedHabit, refreshLongestStreak } from '../habits/habit-tx.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { ReviewsService } from '../reviews/reviews.service.js';
 
 type Tx = Prisma.TransactionClient;
 type Mutation = (tx: Tx, habit: Habit, changes: TargetChange[]) => Promise<void>;
@@ -46,7 +45,6 @@ export class LogsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly clock: Clock,
-    private readonly reviews: ReviewsService,
   ) {}
 
   /** Defaults to the 30 days up to the local today. */
@@ -125,8 +123,6 @@ export class LogsService {
     date: LocalDate,
     mutate: Mutation,
   ): Promise<LogWriteResult> {
-    // A new week's review runs before its first log, so the snapshot uses the new target.
-    await this.reviews.ensureDue(user);
     const today = todayIn(user.timezone, this.clock.now());
     return this.prisma.$transaction(async (tx) => {
       const habit = await lockOwnedHabit(tx, user.id, habitId);
@@ -169,7 +165,7 @@ function assertWithinCap(habit: Habit, value: number): void {
 /** Today and the 6 days before, never before the habit's start date. */
 export function assertInWindow(habit: Habit | null, date: LocalDate, today: LocalDate): void {
   const startDate = habit ? toDateString(habit.startDate) : null;
-  const earliest = addDays(today, -PROGRESSION_CONFIG.backfillDays);
+  const earliest = addDays(today, -LIMITS.backfillDays);
   const from = startDate && startDate > earliest ? startDate : earliest;
   if (date < from || date > today) {
     throw new AppException(

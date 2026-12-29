@@ -9,12 +9,10 @@ import {
   fromDateString,
   habitWindow,
   type HabitStatsDto,
-  progressingField,
   rangeDates,
   rangeStats,
   type StatsOverviewDto,
   type StatsRange,
-  targetSeries,
   todayIn,
   toDateString,
 } from '@notch/shared';
@@ -27,7 +25,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 
 /**
  * Statistics over the last 7/30/90/365 days, computed on request from the full history, with the
- * same rules as streaks and reviews (plan 2.5, 6.3). Read-only: no review is triggered.
+ * same rules as streaks (plan 2.5, 6.3). Read-only.
  */
 @Injectable()
 export class StatsService {
@@ -98,13 +96,6 @@ export class StatsService {
       .toSorted((a, b) => b.currentStreak - a.currentStreak || a.name.localeCompare(b.name))
       .slice(0, 5);
 
-    const automatic = changes.filter(
-      (change) =>
-        change.undoneAt === null &&
-        toDateString(change.effectiveFrom) >= dates.from &&
-        toDateString(change.effectiveFrom) <= dates.to,
-    );
-
     return {
       range,
       ...dates,
@@ -112,10 +103,6 @@ export class StatsService {
       daily: dailySeries(counted, dates),
       cores: coreRows,
       topStreaks,
-      changes: {
-        levelUps: automatic.filter((change) => change.kind === 'LEVEL_UP').length,
-        deloads: automatic.filter((change) => change.kind === 'DELOAD').length,
-      },
       habits: counted.map(({ habit, history, window }) => ({
         habitId: habit.id,
         name: habit.name,
@@ -139,8 +126,6 @@ export class StatsService {
     const today = todayIn(user.timezone, this.clock.now());
     const dates = rangeDates(range, today);
     const history = historyOf(habit, habit.targetChanges, habit.logs);
-    const field = progressingField(habit) ?? 'TARGET_VALUE';
-    const current = field === 'TIMES_PER_WEEK' ? (habit.timesPerWeek ?? 0) : habit.targetValue;
     const window: DateWindow | null = habitWindow(
       { startDate: toDateString(habit.startDate), archiveDate: this.archiveDate(habit, user) },
       dates,
@@ -158,8 +143,6 @@ export class StatsService {
         .filter((log) => inWindow(log.date))
         .reduce((sum, log) => sum + log.value, 0),
       heatmap: window ? buildHeatmap(history, window, habit.targetValue) : [],
-      field,
-      targetSeries: window ? targetSeries(field, current, history.changes, window) : [],
     };
   }
 

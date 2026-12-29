@@ -20,7 +20,6 @@ import {
 import { useOnboarding } from './onboarding-store';
 import { StepCores } from './StepCores';
 import { StepHabits } from './StepHabits';
-import { StepHowItWorks } from './StepHowItWorks';
 
 const api: OnboardingApi = {
   createCores: (cores) => coresApi.batch(cores),
@@ -28,7 +27,7 @@ const api: OnboardingApi = {
   complete: () => accountApi.completeOnboarding(),
 };
 
-/** `/onboarding`: three steps, then everything is created at once (plan 7.5). */
+/** `/onboarding`: two steps, then everything is created at once (plan 7.5). */
 export default function OnboardingPage() {
   const { user } = useAuth();
   const client = useQueryClient();
@@ -71,9 +70,8 @@ export default function OnboardingPage() {
     <div className="flex flex-col gap-8">
       <StepIndicator step={store.step} />
       {store.step === 0 && <StepCores {...retry} />}
-      {store.step === 1 && <StepHabits {...retry} />}
-      {store.step === 2 && (
-        <StepHowItWorks {...retry} submitting={submitting} onStart={() => void submit()} />
+      {store.step === 1 && (
+        <StepHabits {...retry} submitting={submitting} onStart={() => void submit()} />
       )}
     </div>
   );
@@ -85,7 +83,7 @@ function StepIndicator({ step }: { step: number }) {
       <p className="mb-2 text-sm text-muted-foreground">
         Step {step + 1} of {ONBOARDING_COPY.steps.length}
       </p>
-      <ol className="grid grid-cols-3 gap-2">
+      <ol className="grid grid-cols-2 gap-2">
         {ONBOARDING_COPY.steps.map((title, index) => (
           <li key={title} aria-current={index === step ? 'step' : undefined}>
             <div

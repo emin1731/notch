@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SortableList } from '@/components/SortableList';
 import { apiErrorMessage } from '@/lib/forms';
+import { DELETE_HABIT_TEXT } from './copy';
 import { HabitRow } from './HabitRow';
 import { useArchiveHabit, useDeleteHabit, useReorderHabits } from './hooks';
 
@@ -73,7 +74,7 @@ export function HabitList({
         open={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}
         title={`Delete ${deleting?.name ?? 'habit'}?`}
-        description="This deletes its logs and level history. It can't be undone. To stop it without losing anything, archive it instead."
+        description={DELETE_HABIT_TEXT}
         confirmLabel="Delete habit"
         destructive
         onConfirm={() => (deleting ? remove.mutateAsync(deleting) : Promise.resolve())}

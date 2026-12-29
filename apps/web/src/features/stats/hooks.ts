@@ -2,7 +2,6 @@ import type { LocalDate, StatsRange } from '@notch/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { toast } from 'sonner';
-import { habitsApi } from '@/features/habits/api';
 import { logsApi } from '@/features/today/api';
 import { apiErrorMessage } from '@/lib/forms';
 import { invalidate, queryKeys } from '@/lib/query-keys';
@@ -19,13 +18,6 @@ export function useHabitStats(id: string, range: StatsRange) {
   return useQuery({
     queryKey: queryKeys.stats.habit(id, range),
     queryFn: () => statsApi.habit(id, range),
-  });
-}
-
-export function useTargetHistory(id: string) {
-  return useQuery({
-    queryKey: queryKeys.habitTargetHistory(id),
-    queryFn: () => habitsApi.targetHistory(id),
   });
 }
 

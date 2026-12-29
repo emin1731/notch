@@ -1,17 +1,13 @@
 import {
   addDays,
-  adaptiveApplicable,
   createHabitSchema,
   type HabitDto,
   type HabitShape,
   habitShapeIssues,
   type HabitType,
+  LIMITS,
   type LocalDate,
-  PROGRESSION_CONFIG,
-  progressingField,
-  projectLevels,
   type ScheduleType,
-  type StepType,
   type TimeOfDay,
   type UpdateHabitInput,
 } from '@notch/shared';
@@ -36,13 +32,6 @@ export interface HabitFormValues {
   /** A daily habit's "every N days" (1 = every day). */
   intervalDays: number;
   timeOfDay: TimeOfDay;
-  adaptiveEnabled: boolean;
-  stepType: StepType;
-  /** Percent, or units / minutes when ABSOLUTE. */
-  stepValue: number | null;
-  /** In the progressing field's units: count units, minutes, or times a week. */
-  minTarget: number | null;
-  maxTarget: number | null;
   startDate: LocalDate;
 }
 
@@ -70,29 +59,17 @@ export function defaultValues({
     timesPerWeek: DEFAULT_TIMES_PER_WEEK,
     intervalDays: 1,
     timeOfDay: 'ANYTIME',
-    // Levels are opt-in, as in the shared schema.
-    adaptiveEnabled: false,
-    stepType: 'PERCENT',
-    stepValue: PROGRESSION_CONFIG.defaultStepPercent,
-    minTarget: null,
-    maxTarget: null,
     startDate: today,
   };
 }
 
-/** Seconds per form unit for the target (and absolute steps): 60 for durations. */
+/** Seconds per form unit for the target: 60 for durations. */
 const targetFactor = (type: HabitType) => (type === 'DURATION' ? MINUTE : 1);
-
-/** Seconds per form unit for min/max: they follow the progressing field. */
-function boundFactor(values: Pick<HabitFormValues, 'type' | 'scheduleType'>): number {
-  return progressingField(values) === 'TARGET_VALUE' ? targetFactor(values.type) : 1;
-}
 
 const times = (value: number | null, factor: number) => (value === null ? null : value * factor);
 
 export function valuesFromHabit(habit: HabitDto): HabitFormValues {
   const target = targetFactor(habit.type);
-  const bound = boundFactor(habit);
   return {
     name: habit.name,
     coreId: habit.coreId,
@@ -104,57 +81,12 @@ export function valuesFromHabit(habit: HabitDto): HabitFormValues {
     timesPerWeek: habit.timesPerWeek ?? DEFAULT_TIMES_PER_WEEK,
     intervalDays: habit.intervalDays ?? 1,
     timeOfDay: habit.timeOfDay,
-    adaptiveEnabled: habit.adaptiveEnabled,
-    stepType: habit.stepType,
-    stepValue: habit.stepType === 'ABSOLUTE' ? habit.stepValue / target : habit.stepValue,
-    minTarget: habit.minTarget === null ? null : habit.minTarget / bound,
-    maxTarget: habit.maxTarget === null ? null : habit.maxTarget / bound,
     startDate: habit.startDate,
   };
 }
 
-/** Whether the form shows the level settings (step and limits): Levels apply and are on. */
-export const levelsShown = (
-  values: Pick<HabitFormValues, 'type' | 'scheduleType' | 'adaptiveEnabled'>,
-) => values.adaptiveEnabled && adaptiveApplicable(values);
-
-/**
- * The bounds to send, in API units. With Levels on, the form's. With them off the limits are
- * hidden, so they never block a save: a new habit gets none, and an edit keeps the stored ones
- * the current value still fits and drops any it would break (the API checks bounds whenever a
- * habit could level, on or off).
- */
-function boundsFor(
-  values: HabitFormValues,
-  editing: boolean,
-): Pick<HabitShape, 'minTarget' | 'maxTarget'> {
-  if (!adaptiveApplicable(values) || (!values.adaptiveEnabled && !editing)) {
-    return { minTarget: null, maxTarget: null };
-  }
-  const bound = boundFactor(values);
-  const minTarget = times(values.minTarget, bound);
-  const maxTarget = times(values.maxTarget, bound);
-  if (values.adaptiveEnabled) {
-    return { minTarget, maxTarget };
-  }
-  const value =
-    progressingField(values) === 'TIMES_PER_WEEK'
-      ? values.timesPerWeek
-      : times(values.target, targetFactor(values.type));
-  return {
-    minTarget: minTarget !== null && value !== null && value < minTarget ? null : minTarget,
-    maxTarget: maxTarget !== null && value !== null && value > maxTarget ? null : maxTarget,
-  };
-}
-
-/**
- * The create payload in API units, before the shared schema parses it. `editing` keeps a habit's
- * stored step and limits while Levels are off (see `boundsFor`).
- */
-export function toHabitInput(
-  values: HabitFormValues,
-  { editing = false }: { editing?: boolean } = {},
-): z.input<typeof createHabitSchema> {
+/** The create payload in API units, before the shared schema parses it. */
+export function toHabitInput(values: HabitFormValues): z.input<typeof createHabitSchema> {
   const target = targetFactor(values.type);
   return {
     coreId: values.coreId,
@@ -167,20 +99,11 @@ export function toHabitInput(
     timesPerWeek: values.scheduleType === 'TIMES_PER_WEEK' ? values.timesPerWeek : null,
     intervalDays: values.scheduleType === 'DAILY' ? values.intervalDays : null,
     timeOfDay: values.timeOfDay,
-    adaptiveEnabled: values.adaptiveEnabled,
-    // A new habit without Levels takes the default step, whatever was tried while they were on.
-    ...((editing || levelsShown(values)) && {
-      stepType: values.stepType,
-      stepValue:
-        (values.stepType === 'ABSOLUTE' ? times(values.stepValue, target) : values.stepValue) ??
-        undefined,
-    }),
-    ...boundsFor(values, editing),
     startDate: values.startDate,
   };
 }
 
-/** The fields the cross-field rules and the step math look at, from a (possibly partial) input. */
+/** The fields the cross-field rules look at, from a (possibly partial) input. */
 function shapeOf(input: z.input<typeof createHabitSchema>): HabitShape {
   return {
     type: input.type,
@@ -190,10 +113,6 @@ function shapeOf(input: z.input<typeof createHabitSchema>): HabitShape {
     daysOfWeek: input.daysOfWeek ?? [],
     timesPerWeek: input.timesPerWeek ?? null,
     intervalDays: input.intervalDays ?? (input.scheduleType === 'DAILY' ? 1 : null),
-    stepType: input.stepType ?? 'PERCENT',
-    stepValue: input.stepValue ?? PROGRESSION_CONFIG.defaultStepPercent,
-    minTarget: input.minTarget ?? null,
-    maxTarget: input.maxTarget ?? null,
   };
 }
 
@@ -209,10 +128,6 @@ const FIELD_BY_PATH: Record<string, HabitFormField> = {
   timesPerWeek: 'timesPerWeek',
   intervalDays: 'intervalDays',
   timeOfDay: 'timeOfDay',
-  stepValue: 'stepValue',
-  stepType: 'stepType',
-  minTarget: 'minTarget',
-  maxTarget: 'maxTarget',
   startDate: 'startDate',
 };
 
@@ -223,7 +138,7 @@ const START_AHEAD_DAYS = 365;
 
 export function startDateRange(today: LocalDate) {
   return {
-    min: addDays(today, -PROGRESSION_CONFIG.backfillDays),
+    min: addDays(today, -LIMITS.backfillDays),
     max: addDays(today, START_AHEAD_DAYS),
   };
 }
@@ -246,25 +161,17 @@ export function habitFormResolver({
       errors[field] ??= { type: 'validate', message };
     };
 
-    // The step and limits only count while they show.
-    const levels = levelsShown(values);
-    for (const field of ['target', 'stepValue', 'minTarget', 'maxTarget'] as const) {
-      const value = values[field];
-      if (value !== null && !Number.isInteger(value) && (field === 'target' || levels)) {
-        add(field, 'Use a whole number');
-      }
-    }
-    if (levels && values.stepType === 'ABSOLUTE' && values.stepValue === null) {
-      add('stepValue', 'Set a step');
+    if (values.target !== null && !Number.isInteger(values.target)) {
+      add('target', 'Use a whole number');
     }
     if (!editing) {
       const { min, max } = startDateRange(today);
       if (values.startDate < min || values.startDate > max) {
-        add('startDate', `Between ${PROGRESSION_CONFIG.backfillDays} days ago and a year from now`);
+        add('startDate', `Between ${LIMITS.backfillDays} days ago and a year from now`);
       }
     }
 
-    const input = toHabitInput(values, { editing });
+    const input = toHabitInput(values);
     const result = createHabitSchema.safeParse(input);
     if (!result.success) {
       for (const issue of result.error.issues) {
@@ -293,11 +200,6 @@ export function resetForType(values: HabitFormValues, type: HabitType): Partial<
     type,
     target: type === 'TOGGLE' ? null : DEFAULT_TARGET[type],
     unit: '',
-    // An absolute step and bounds were in the old type's units.
-    stepType: 'PERCENT',
-    stepValue: PROGRESSION_CONFIG.defaultStepPercent,
-    minTarget: null,
-    maxTarget: null,
   };
 }
 
@@ -309,29 +211,23 @@ export function resetForSchedule(
   if (scheduleType === values.scheduleType) {
     return {};
   }
-  const patch: Partial<HabitFormValues> = {
+  return {
     scheduleType,
     daysOfWeek: [],
     timesPerWeek: DEFAULT_TIMES_PER_WEEK,
     intervalDays: 1,
   };
-  // A toggle's bounds count times a week; they mean nothing once it isn't weekly any more.
-  if (progressingField(values) !== progressingField({ type: values.type, scheduleType })) {
-    patch.minTarget = null;
-    patch.maxTarget = null;
-  }
-  return patch;
 }
 
 const sameDays = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && a.every((day, index) => day === b[index]);
 
 /**
- * The PATCH body for an edit: only what changed, so an untouched target never counts as a manual
- * change. Type, schedule type and start date never change. `null` if the values don't parse.
+ * The PATCH body for an edit: only what changed, so an untouched target never records a change.
+ * Type, schedule type and start date never change. `null` if the values don't parse.
  */
 export function changedFields(habit: HabitDto, values: HabitFormValues): UpdateHabitInput | null {
-  const parsed = createHabitSchema.safeParse(toHabitInput(values, { editing: true }));
+  const parsed = createHabitSchema.safeParse(toHabitInput(values));
   if (!parsed.success) {
     return null;
   }
@@ -359,87 +255,18 @@ export function changedFields(habit: HabitDto, values: HabitFormValues): UpdateH
     changes.intervalDays = next.intervalDays;
   }
   if (next.timeOfDay !== habit.timeOfDay) changes.timeOfDay = next.timeOfDay;
-  if (next.adaptiveEnabled !== habit.adaptiveEnabled)
-    changes.adaptiveEnabled = next.adaptiveEnabled;
-  if (next.stepType !== habit.stepType) changes.stepType = next.stepType;
-  if (next.stepValue !== habit.stepValue) changes.stepValue = next.stepValue;
-  if (next.minTarget !== habit.minTarget) changes.minTarget = next.minTarget;
-  if (next.maxTarget !== habit.maxTarget) changes.maxTarget = next.maxTarget;
   return changes;
 }
 
 /**
- * What saving an edit means (plan 7.5's note): a new interval counts from today, and editing the
- * target, the days, the times a week or the interval writes a manual change that Levels wait out,
- * which is only worth saying while Levels are on. `null` when there's nothing to say.
+ * What saving an edit means (plan 7.5's note): a new interval counts from today. `null` when
+ * there's nothing to say.
  */
-export function manualChangeNote(habit: HabitDto, values: HabitFormValues): string | null {
+export function editNote(habit: HabitDto, values: HabitFormValues): string | null {
   const changes = changedFields(habit, values);
-  if (changes === null) {
-    return null;
-  }
-  const target =
-    changes.targetValue !== undefined ||
-    changes.daysOfWeek !== undefined ||
-    changes.timesPerWeek !== undefined;
-  const interval = changes.intervalDays !== undefined;
-  const levels = levelsShown(values) && (target || interval);
-  const parts = [
-    interval && 'The new rhythm starts today. Past days keep the old one.',
-    levels &&
-      `This counts as a manual change. Levels will wait for two full weeks${target ? ' at the new target' : ''} before adjusting.`,
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(' ') : null;
-}
-
-const PREVIEW_LEVELS = 3;
-
-/**
- * "If you're consistent: 10 → 11 → 12 → 13 min over the next 6 weeks." From the shared
- * `projectLevels`, so it matches what the weekly review will do. `null` when there's nothing to
- * preview (levels off, a toggle that isn't weekly, or values that don't parse yet).
- */
-export function previewText(values: HabitFormValues): string | null {
-  if (!levelsShown(values)) {
-    return null;
-  }
-  // Only the level settings matter here, not the name or the core.
-  const input = toHabitInput(values);
-  const isWhole = (value: number | null | undefined) =>
-    value === undefined || value === null || (Number.isInteger(value) && value >= 1);
-  if (
-    ![input.targetValue, input.stepValue, input.minTarget, input.maxTarget].every(isWhole) ||
-    (input.stepType === 'ABSOLUTE' && input.stepValue === undefined)
-  ) {
-    return null;
-  }
-  const habit = shapeOf(input);
-  if (habitShapeIssues(habit).length > 0) {
-    return null;
-  }
-  const frequency = progressingField(habit) === 'TIMES_PER_WEEK';
-  const current = frequency ? habit.timesPerWeek : input.targetValue;
-  if (current === null || current === undefined) {
-    return null;
-  }
-  const levels = projectLevels(habit, current, PREVIEW_LEVELS);
-  const format = (value: number) =>
-    frequency ? `${value}×` : habit.type === 'DURATION' ? String(value / MINUTE) : String(value);
-  const unit = frequency
-    ? ' a week'
-    : habit.type === 'DURATION'
-      ? ' min'
-      : habit.unit
-        ? ` ${habit.unit}`
-        : '';
-
-  if (levels.length === 1) {
-    return `Already at the maximum: it stays at ${format(current)}${unit}.`;
-  }
-  const path = `${levels.map((level) => format(level.value)).join(' → ')}${unit}`;
-  const weeks = levels.at(-1)!.week;
-  const stops = levels.length <= PREVIEW_LEVELS ? ', then it stays at the maximum' : '';
-  return `If you're consistent: ${path} over the next ${weeks} weeks${stops}.`;
+  return changes?.intervalDays !== undefined
+    ? 'The new rhythm starts today. Past days keep the old one.'
+    : null;
 }
 
 /** "= 1 h 30 min" next to a minutes field, from an hour up. */

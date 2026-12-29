@@ -1,20 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import {
-  adaptiveApplicable,
   addDays,
   type CreateHabitInput,
   currentStreak,
   daysToMask,
-  defaultMinTarget,
   fromDateString,
   type HabitDetailDto,
   type HabitDto,
   habitShapeIssues,
+  LIMITS,
   type ListHabitsQuery,
   type LocalDate,
-  PROGRESSION_CONFIG,
-  progressingField,
-  type TargetChangeDto,
   type TargetField,
   todayIn,
   toDateString,
@@ -28,8 +24,7 @@ import { applyOrder } from '../common/ordering.js';
 import { CoresService } from '../cores/cores.service.js';
 import type { Habit, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { ReviewsService } from '../reviews/reviews.service.js';
-import { toHabitDto, toTargetChangeDto } from './habit-dto.js';
+import { toHabitDto } from './habit-dto.js';
 import { historyOf } from './habit-history.js';
 import { lockOwnedHabit, refreshLongestStreak } from './habit-tx.js';
 
@@ -49,7 +44,6 @@ export class HabitsService {
     private readonly prisma: PrismaService,
     private readonly cores: CoresService,
     private readonly clock: Clock,
-    private readonly reviews: ReviewsService,
   ) {}
 
   async list(userId: string, query: ListHabitsQuery): Promise<HabitDto[]> {
@@ -73,13 +67,13 @@ export class HabitsService {
     const today = todayIn(user.timezone, this.clock.now());
     const startDate = input.startDate ?? today;
     if (
-      startDate < addDays(today, -PROGRESSION_CONFIG.backfillDays) ||
+      startDate < addDays(today, -LIMITS.backfillDays) ||
       startDate > addDays(today, MAX_START_DAYS_AHEAD)
     ) {
       throw validationFailed([
         {
           path: 'startDate',
-          message: `Between ${PROGRESSION_CONFIG.backfillDays} days ago and a year from now`,
+          message: `Between ${LIMITS.backfillDays} days ago and a year from now`,
         },
       ]);
     }
@@ -96,9 +90,6 @@ export class HabitsService {
           ...fields,
           userId: user.id,
           coreId: input.coreId,
-          minTarget: input.minTarget ?? defaultMinTargetFor(input),
-          initialTargetValue: input.targetValue,
-          initialTimesPerWeek: input.timesPerWeek,
           startDate: fromDateString(startDate),
           sortOrder: (_max.sortOrder ?? -1) + 1,
         },
@@ -109,11 +100,9 @@ export class HabitsService {
 
   /**
    * `type`, `scheduleType` and `startDate` never change. A new target, weekly quota, set of
-   * weekdays or interval is recorded as a MANUAL TargetChange effective from the local today.
+   * weekdays or interval is recorded as a TargetChange effective from the local today.
    */
   async update(user: AuthUser, id: string, input: UpdateHabitInput): Promise<HabitDetailDto> {
-    // Last week's review decides on last week's values, so it runs before they can change.
-    await this.reviews.ensureDue(user);
     const today = todayIn(user.timezone, this.clock.now());
     await this.prisma.$transaction(async (tx) => {
       const habit = await lockOwnedHabit(tx, user.id, id);
@@ -135,7 +124,7 @@ export class HabitsService {
       let scheduleChanged = false;
       for (const [field, from, to] of changes) {
         if (from !== to) {
-          await this.recordManualChange(tx, id, field, from, to, today);
+          await this.recordChange(tx, id, field, from, to, today);
           scheduleChanged ||= field !== 'TARGET_VALUE';
         }
       }
@@ -203,16 +192,6 @@ export class HabitsService {
     }
   }
 
-  /** Every change, oldest first, for the target-history chart. */
-  async targetHistory(userId: string, id: string): Promise<TargetChangeDto[]> {
-    await this.findOwned(userId, id);
-    const changes = await this.prisma.targetChange.findMany({
-      where: { habitId: id },
-      orderBy: [{ effectiveFrom: 'asc' }, { createdAt: 'asc' }],
-    });
-    return changes.map(toTargetChangeDto);
-  }
-
   async findOwned(userId: string, id: string, db: Db = this.prisma): Promise<Habit> {
     const habit = await db.habit.findFirst({ where: { id, userId } });
     if (!habit) {
@@ -225,16 +204,12 @@ export class HabitsService {
   private async detailOf(id: string, timezone: string): Promise<HabitDetailDto> {
     const habit = await this.prisma.habit.findUniqueOrThrow({
       where: { id },
-      include: {
-        targetChanges: { orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }] },
-        logs: true,
-      },
+      include: { targetChanges: true, logs: true },
     });
     const today = todayIn(timezone, this.clock.now());
     return {
       ...toHabitDto(habit),
       currentStreak: currentStreak(historyOf(habit, habit.targetChanges, habit.logs), today),
-      recentChanges: habit.targetChanges.slice(0, 10).map(toTargetChangeDto),
     };
   }
 
@@ -247,10 +222,10 @@ export class HabitsService {
   }
 
   /**
-   * Two edits on the same day make one change: the latest change of the field, if it's today's
-   * manual one, is updated (or removed when the value is back where it started).
+   * Two edits on the same day make one change: the latest change of the field, if it's today's,
+   * is updated (or removed when the value is back where it started).
    */
-  private async recordManualChange(
+  private async recordChange(
     tx: Prisma.TransactionClient,
     habitId: string,
     field: TargetField,
@@ -259,10 +234,10 @@ export class HabitsService {
     today: LocalDate,
   ): Promise<void> {
     const latest = await tx.targetChange.findFirst({
-      where: { habitId, field, undoneAt: null },
+      where: { habitId, field },
       orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
     });
-    if (latest?.kind === 'MANUAL' && toDateString(latest.effectiveFrom) === today) {
+    if (latest && toDateString(latest.effectiveFrom) === today) {
       if (latest.fromValue === toValue) {
         await tx.targetChange.delete({ where: { id: latest.id } });
       } else {
@@ -273,7 +248,6 @@ export class HabitsService {
     await tx.targetChange.create({
       data: {
         habitId,
-        kind: 'MANUAL',
         field,
         fromValue,
         toValue,
@@ -281,16 +255,6 @@ export class HabitsService {
       },
     });
   }
-}
-
-/** Default floor for adaptive habits: half the initial value of the progressing field. */
-function defaultMinTargetFor(input: CreateHabitInput): number | null {
-  const field = progressingField(input);
-  if (!adaptiveApplicable(input) || field === null) {
-    return null;
-  }
-  const initial = field === 'TIMES_PER_WEEK' ? input.timesPerWeek! : input.targetValue;
-  return defaultMinTarget(input, initial);
 }
 
 /** Drops keys the client didn't send, so they don't overwrite anything. */

@@ -80,31 +80,14 @@ describe('today (e2e)', () => {
     expect(summary(today.weeklyQuota)).toEqual({
       // Mon/Wed/Fri for 8 weeks; Mon/Tue so far this week, which doesn't break it.
       Gym: { target: 1, value: null, progress: 0, streak: 8, week: { hits: 2, quota: 3 } },
-      // Only 1 of 4 last week, so Monday's review deloaded it from 3600 back to 3300 (the value
-      // before its last level-up). Half an hour today isn't a hit.
+      // Only 1 of 4 last week broke the streak. Half an hour today isn't a hit.
       'Deep work': {
-        target: 3300,
+        target: 3600,
         value: 1800,
-        progress: 1800 / 3300,
+        progress: 0.5,
         streak: 0,
         week: { hits: 3, quota: 4 },
       },
-    });
-    // Logged at the new level since Monday, so the deload can't be undone any more.
-    expect(today.weeklyQuota[1]!.change).toEqual({
-      id: expect.any(String),
-      kind: 'DELOAD',
-      field: 'TARGET_VALUE',
-      fromValue: 3600,
-      toValue: 3300,
-      canUndo: false,
-      undoBlockedReason: 'ALREADY_LOGGED',
-    });
-    expect(today.weeklyQuota[0]!.change).toBeUndefined();
-    // Monday's review hasn't been opened yet; the earlier ones have.
-    expect(today).toMatchObject({
-      pendingReview: { id: expect.any(String), weekStart: '2026-11-09' },
-      welcomeBack: false,
     });
     expect(today.weeklyQuota[0]).toMatchObject({ core: { name: 'Health', color: 'emerald' } });
   });
@@ -132,8 +115,8 @@ describe('today (e2e)', () => {
     });
     expect(yesterday.dayProgress).toBeCloseTo((1 + 1 + 0.4 + 1 + 1) / 5);
     expect(summary(yesterday.weeklyQuota)['Deep work']).toEqual({
-      target: 3300,
-      value: 3300,
+      target: 3600,
+      value: 3600,
       progress: 1,
       streak: 0,
       week: { hits: 3, quota: 4 },
@@ -185,13 +168,7 @@ describe('today (e2e)', () => {
     expect(await runOn()).toBeUndefined();
 
     const res = await client.patch(`/habits/${habitIds.Run}`, { intervalDays: 3 });
-    expect(res.body.recentChanges[0]).toMatchObject({
-      kind: 'MANUAL',
-      field: 'INTERVAL_DAYS',
-      fromValue: 2,
-      toValue: 3,
-      effectiveFrom: '2026-11-19',
-    });
+    expect(res.body.intervalDays).toBe(3);
     // Every 3 days from today, without breaking the streak.
     expect(await runOn()).toMatchObject({ currentStreak: 30, log: null });
     expect(await runOn('2026-11-18')).toBeDefined();

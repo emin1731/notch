@@ -35,13 +35,18 @@ export const ONBOARDING_STORAGE_KEY = 'notch-onboarding';
 type PersistedDraft = Pick<OnboardingState, 'userId' | 'step' | 'cores' | 'habits' | 'created'>;
 
 /**
- * A draft saved before version 1 had a goal, with its own step (1) before the habits. It keeps
- * its cores and habits, and the steps after the goal's move back by one.
+ * A draft saved before version 1 had a goal, with its own step (1) before the habits: it keeps
+ * its cores and habits, and the steps after the goal's move back by one. Before version 2 a last
+ * step explained Levels, which are gone: a draft there goes back to the habits, the last step now.
  */
-function migrateDraft(persisted: unknown): PersistedDraft {
-  const { goal: _goal, ...draft } = persisted as PersistedDraft & { goal?: unknown };
-  const { goalId: _goalId, ...created } = draft.created as Created & { goalId?: unknown };
-  return { ...draft, step: draft.step >= 2 ? draft.step - 1 : draft.step, created };
+function migrateDraft(persisted: unknown, version: number): PersistedDraft {
+  let draft = persisted as PersistedDraft;
+  if (version < 1) {
+    const { goal: _goal, ...rest } = persisted as PersistedDraft & { goal?: unknown };
+    const { goalId: _goalId, ...created } = rest.created as Created & { goalId?: unknown };
+    draft = { ...rest, step: rest.step >= 2 ? rest.step - 1 : rest.step, created };
+  }
+  return { ...draft, step: Math.min(draft.step, 1) };
 }
 
 /**
@@ -83,7 +88,7 @@ export const useOnboarding = create<OnboardingState>()(
         habits,
         created,
       }),
-      version: 1,
+      version: 2,
       migrate: migrateDraft,
     },
   ),

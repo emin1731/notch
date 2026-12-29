@@ -26,6 +26,9 @@ export const CORE_PRESETS = [
 export const LIMITS = {
   /** A daily habit's longest interval: every 30 days. */
   intervalDays: 30,
+  timesPerWeek: 7,
+  /** How many days back a log can be written or a habit can start. */
+  backfillDays: 6,
   orderIds: 200,
   batchCores: 20,
 } as const;

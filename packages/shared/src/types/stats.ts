@@ -1,6 +1,6 @@
 import type { CoreColor } from '../constants.js';
 import type { LocalDate } from '../dates/local-date.js';
-import type { HabitType, ScheduleType, TargetField } from '../enums.js';
+import type { HabitType, ScheduleType } from '../enums.js';
 import type { HeatmapDay } from '../stats/series.js';
 import type { StatsRange } from '../stats/range.js';
 
@@ -15,8 +15,6 @@ export interface StatsOverviewDto {
   cores: { coreId: string; name: string; color: CoreColor; icon: string; rate: number | null }[];
   /** The 5 best current streaks among active habits (above 0). */
   topStreaks: { habitId: string; name: string; currentStreak: number }[];
-  /** Automatic changes that took effect in the range (undone ones aren't counted). */
-  changes: { levelUps: number; deloads: number };
   /** Each habit with days in the range, in habit order, with every day of its window (Logs). */
   habits: OverviewHabitDays[];
 }
@@ -45,7 +43,4 @@ export interface HabitStatsDto {
   /** Everything logged in the window (units or seconds), bonus logs included. */
   totalValue: number;
   heatmap: HeatmapDay[];
-  /** The field that progresses (TARGET_VALUE for habits that don't adapt). */
-  field: Exclude<TargetField, 'DAYS_OF_WEEK' | 'INTERVAL_DAYS'>;
-  targetSeries: { date: LocalDate; target: number }[];
 }

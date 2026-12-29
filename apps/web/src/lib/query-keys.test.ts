@@ -7,7 +7,6 @@ function withCachedStats() {
   const client = new QueryClient();
   client.setQueryData(queryKeys.stats.overview('30d'), {});
   client.setQueryData(queryKeys.stats.habit('habit-1', '90d'), {});
-  client.setQueryData(queryKeys.habitTargetHistory('habit-1'), []);
   const stale = (key: readonly unknown[]) => client.getQueryState(key)?.isInvalidated;
   return { client, stale };
 }
@@ -26,19 +25,12 @@ describe('invalidation', () => {
     ],
     ['coreChange', (client: QueryClient) => invalidate.coreChange(client)],
     ['coreArchive', (client: QueryClient) => invalidate.coreArchive(client)],
-    ['undo', (client: QueryClient) => invalidate.undo(client, { habitId: 'habit-1' })],
     ['habitOrder', (client: QueryClient) => invalidate.habitOrder(client)],
   ])('%s makes every cached stat stale', async (_name, run) => {
     const { client, stale } = withCachedStats();
     await run(client);
     expect(stale(queryKeys.stats.overview('30d'))).toBe(true);
     expect(stale(queryKeys.stats.habit('habit-1', '90d'))).toBe(true);
-  });
-
-  it('refreshes a habit’s target history with the habit', async () => {
-    const { client, stale } = withCachedStats();
-    await invalidate.undo(client, { habitId: 'habit-1' });
-    expect(stale(queryKeys.habitTargetHistory('habit-1'))).toBe(true);
   });
 
   it('refreshes Today with a new habit order, as the lists', async () => {

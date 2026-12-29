@@ -1,9 +1,8 @@
 import { z } from 'zod';
 import { LIMITS } from '../constants.js';
 import { localDateSchema } from '../dates/local-date.js';
-import { HABIT_TYPES, SCHEDULE_TYPES, STEP_TYPES, TIMES_OF_DAY } from '../enums.js';
+import { HABIT_TYPES, SCHEDULE_TYPES, TIMES_OF_DAY } from '../enums.js';
 import { habitShapeIssues } from '../habits/shape.js';
-import { PROGRESSION_CONFIG } from '../progression/config.js';
 import { queryBooleanSchema, uuidSchema } from './common.js';
 
 export const habitNameSchema = z
@@ -28,7 +27,7 @@ export const timesPerWeekSchema = z
   .number()
   .int()
   .min(1, 'At least once a week')
-  .max(PROGRESSION_CONFIG.maxTimesPerWeek, 'At most 7 times a week');
+  .max(LIMITS.timesPerWeek, `At most ${LIMITS.timesPerWeek} times a week`);
 
 /** A daily habit's "every N days" (1 = every day). */
 export const intervalDaysSchema = z
@@ -60,12 +59,6 @@ export const createHabitSchema = z
     /** Defaults to 1 (every day) for a daily habit. */
     intervalDays: intervalDaysSchema.nullish(),
     timeOfDay: z.enum(TIMES_OF_DAY).default('ANYTIME'),
-    /** Levels are opt-in. */
-    adaptiveEnabled: z.boolean().default(false),
-    stepType: z.enum(STEP_TYPES).default('PERCENT'),
-    stepValue: positiveInt.default(PROGRESSION_CONFIG.defaultStepPercent),
-    minTarget: positiveInt.nullish(),
-    maxTarget: positiveInt.nullish(),
     /** Defaults to the local today; at most 6 days back (checked by the API). */
     startDate: localDateSchema.optional(),
   })
@@ -76,8 +69,6 @@ export const createHabitSchema = z
     daysOfWeek: input.daysOfWeek ?? [],
     timesPerWeek: input.timesPerWeek ?? null,
     intervalDays: input.intervalDays ?? (input.scheduleType === 'DAILY' ? 1 : null),
-    minTarget: input.minTarget ?? null,
-    maxTarget: input.maxTarget ?? null,
   }))
   .superRefine((habit, ctx) => {
     if (habit.targetValue === 0) {
@@ -102,11 +93,6 @@ export const updateHabitSchema = z
     timesPerWeek: timesPerWeekSchema.optional(),
     intervalDays: intervalDaysSchema.optional(),
     timeOfDay: z.enum(TIMES_OF_DAY).optional(),
-    adaptiveEnabled: z.boolean().optional(),
-    stepType: z.enum(STEP_TYPES).optional(),
-    stepValue: positiveInt.optional(),
-    minTarget: positiveInt.nullable().optional(),
-    maxTarget: positiveInt.nullable().optional(),
   })
   .refine((value) => Object.values(value).some((field) => field !== undefined), {
     message: 'Nothing to update',

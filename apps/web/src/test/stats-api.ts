@@ -4,12 +4,10 @@ import {
   type HeatmapDay,
   type LocalDate,
   type StatsOverviewDto,
-  type TargetChangeDto,
 } from '@notch/shared';
 import { http, HttpResponse } from 'msw';
 import { API, apiError } from './auth';
 import { server } from './server';
-import { nextId } from './structure-api';
 
 export function statsOverview(fields: Partial<StatsOverviewDto> = {}): StatsOverviewDto {
   return {
@@ -20,7 +18,6 @@ export function statsOverview(fields: Partial<StatsOverviewDto> = {}): StatsOver
     daily: [],
     cores: [],
     topStreaks: [],
-    changes: { levelUps: 0, deloads: 0 },
     habits: [],
     ...fields,
   };
@@ -53,44 +50,24 @@ export function habitStats(
     longestStreak: 0,
     totalValue: 0,
     heatmap,
-    field: 'TARGET_VALUE',
-    targetSeries: [{ date: heatmap[0]?.date ?? '2026-10-21', target: 1 }],
-    ...fields,
-  };
-}
-
-export function targetChange(
-  fields: Partial<TargetChangeDto> & Pick<TargetChangeDto, 'habitId' | 'effectiveFrom'>,
-): TargetChangeDto {
-  return {
-    id: nextId(),
-    kind: 'LEVEL_UP',
-    field: 'TARGET_VALUE',
-    fromValue: 20,
-    toValue: 22,
-    undoDeadline: null,
-    undoneAt: null,
-    createdAt: `${fields.effectiveFrom}T06:00:00.000Z`,
     ...fields,
   };
 }
 
 /**
- * `/stats/overview`, `/stats/habits/:id` and `/habits/:id/target-history` over mutable fixtures:
+ * `/stats/overview` and `/stats/habits/:id` over mutable fixtures:
  * `overview` and `habits` may be functions of the range, so a range switch can show new numbers.
  * Records every range asked for.
  */
 export function mockStatsApi({
   overview = statsOverview(),
   habits = {},
-  history = {},
 }: {
   overview?: StatsOverviewDto | ((range: string) => StatsOverviewDto);
   habits?: Record<string, HabitStatsDto | ((range: string) => HabitStatsDto)>;
-  history?: Record<string, TargetChangeDto[]>;
 } = {}) {
   const ranges: string[] = [];
-  const state = { overview, habits, history, failOverview: 0 };
+  const state = { overview, habits, failOverview: 0 };
   const rangeOf = (request: Request) => {
     const range = new URL(request.url).searchParams.get('range') ?? '30d';
     ranges.push(range);
@@ -114,9 +91,6 @@ export function mockStatsApi({
       }
       return HttpResponse.json(typeof data === 'function' ? data(range) : data);
     }),
-    http.get(`${API}/habits/:id/target-history`, ({ params }) =>
-      HttpResponse.json(state.history[params.id as string] ?? []),
-    ),
   );
   return {
     state,

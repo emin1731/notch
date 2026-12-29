@@ -1,7 +1,6 @@
 import { addDays, type HeatmapDay, type LocalDate, weekStartOf } from '@notch/shared';
-import type { HabitUnits } from '@/lib/change-format';
 import { formatValue } from '@/lib/habit-format';
-import { shortDate } from '@/lib/stats-format';
+import { type HabitUnits, shortDate } from '@/lib/stats-format';
 
 /** How much of the day's target was done: the cell's shade. */
 export type HeatLevel = 'none' | 'low' | 'mid' | 'hit';

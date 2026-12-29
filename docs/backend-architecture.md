@@ -24,7 +24,7 @@ TypeScript and roughly what an HTTP API is, but not NestJS, Prisma or this codeb
 7. [Authentication and security](#7-authentication-and-security)
 8. [Validation and errors](#8-validation-and-errors)
 9. [The feature modules](#9-the-feature-modules)
-10. [Time, timezones and the weekly review](#10-time-timezones-and-the-weekly-review)
+10. [Time and timezones](#10-time-and-timezones)
 11. [The shared package](#11-the-shared-package)
 12. [Command-line scripts](#12-command-line-scripts)
 13. [Testing](#13-testing)
@@ -36,9 +36,9 @@ TypeScript and roughly what an HTTP API is, but not NestJS, Prisma or this codeb
 
 ## 1. The big picture
 
-Notch is a habit tracker with *adaptive difficulty*: for each habit you switch it on for, every
-week it looks at how you did and raises ("levels up") or lowers ("deloads") the habit's target. The backend is a single **JSON API**
-server. It also hands out the web app's files, so the browser only ever talks to one address.
+Notch is a habit tracker: you group habits into life areas ("cores"), log what you did each day,
+and follow your streaks and stats. The backend is a single **JSON API** server. It also hands out
+the web app's files, so the browser only ever talks to one address.
 
 ```
                      ┌──────────────────────────── one Docker container ───────────────────────────┐
@@ -61,7 +61,7 @@ The code lives in a **monorepo**: several packages in one Git repository, manage
 apps/api            The NestJS server. This document is mostly about it.
 packages/shared     Pure TypeScript used by both the API and the future web app:
                     zod schemas (request shapes), types, and all the domain math
-                    (streaks, completion rates, level-up/deload decisions, dates).
+                    (streaks, completion rates, schedules, dates).
 packages/config     Shared tsconfig, ESLint and Prettier settings.
 deploy/             The production Docker Compose stack and backup scripts.
 docs/               The plan, sprint notes, deploy runbook, and this guide.
@@ -69,7 +69,7 @@ docs/               The plan, sprint notes, deploy runbook, and this guide.
 
 **The one idea to hold on to:** the API is a thin layer of HTTP handling and database access
 wrapped around pure domain functions in `@notch/shared`. Business rules ("is this habit scheduled
-on Tuesday?", "should the target go up?") live in `shared`; the API loads rows, calls those
+on Tuesday?", "what was the target last Saturday?") live in `shared`; the API loads rows, calls those
 functions, and saves the result.
 
 ---
@@ -192,8 +192,7 @@ Content-Type: application/json
                          DateParam: "2026-11-17" is a valid date?   (no → 400)
                          ZodBody: { value: 20 } matches setLogSchema? (no → 400 VALIDATION_FAILED)
  7. Controller           calls logsService.set(user, habitId, date, 20)
- 8. Service              runs the weekly review if a new week started (10.3)
-                         opens a DB transaction:
+ 8. Service              opens a DB transaction:
                            lock the habit row  … WHERE id = ? AND userId = ? FOR UPDATE
                              (not yours/doesn't exist → 404 HABIT_NOT_FOUND)
                            archived? → 409 · date outside the 7-day window? → 400
@@ -275,12 +274,10 @@ no CORS, and cookies "just work" ([7.1](#71-the-model-in-one-paragraph)).
 ```
 User ─┬─< Session                     (login sessions; see 7)
       │
-      ├─< Core ───< Habit
+      └─< Core ───< Habit
       │               │
       │               ├─< HabitLog        one row per habit per local date
-      │               └─< TargetChange    every change to a target/schedule
-      │                        │
-      └─< WeeklyReview ────────┘          the week's verdict; owns its LEVEL_UP/DELOAD changes
+      │               └─< TargetChange    every edit to a target/schedule
 
   ─<  means "has many"
 ```
@@ -290,32 +287,27 @@ User ─┬─< Session                     (login sessions; see 7)
 | `User` | Username (lower-cased), argon2 password hash, display name, IANA timezone, onboarding timestamp. |
 | `Session` | One logged-in browser: the **hash** of its cookie token, expiry, last seen, user agent. |
 | `Core` | A life area ("Health", "Career") with a colour, icon and sort order. Can be archived. |
-| `Habit` | The thing you do. A type (`TOGGLE`, `COUNT`, `DURATION`), a schedule (`DAILY` every N days, `SPECIFIC_DAYS`, `TIMES_PER_WEEK`), a current target, and adaptive-difficulty settings (`adaptiveEnabled`, off by default). |
+| `Habit` | The thing you do. A type (`TOGGLE`, `COUNT`, `DURATION`), a schedule (`DAILY` every N days, `SPECIFIC_DAYS`, `TIMES_PER_WEEK`), a time of day, and a current target. |
 | `HabitLog` | What you did on a given day. Stores `targetSnapshot`: the target *on that day*, so old progress stays correct after the target changes. |
-| `TargetChange` | History of every change to a habit's target, weekly count, weekdays or daily interval (`TargetField`: `TARGET_VALUE`, `TIMES_PER_WEEK`, `DAYS_OF_WEEK`, `INTERVAL_DAYS`): `MANUAL`, `LEVEL_UP` or `DELOAD`, with undo info. Only the user changes weekdays and intervals. |
-| `WeeklyReview` | The evaluation of one Monday–Sunday week, with a JSON summary per habit. |
+| `TargetChange` | History of every edit to a habit's target, weekly count, weekdays or daily interval (`TargetField`: `TARGET_VALUE`, `TIMES_PER_WEEK`, `DAYS_OF_WEEK`, `INTERVAL_DAYS`): the old value, the new value and the date it takes effect. Two edits on the same day fold into one, and an edit that is reverted is removed. |
 
 ### 6.3 Conventions worth knowing
 
 - **Every row is owned by a user**, either directly (`userId` column) or through its parent
   (a target change through its habit). Every query includes the owner, see [7.9](#79-authorization-you-only-ever-see-your-own-data).
 - **Two kinds of time.** Instants (`createdAt`, `expiresAt`) are `timestamptz`. Calendar dates
-  that belong to the user's local day (`HabitLog.date`, `Habit.startDate`, `weekStart`) are plain
+  that belong to the user's local day (`HabitLog.date`, `Habit.startDate`, `TargetChange.effectiveFrom`) are plain
   `date` columns, because "Tuesday" in Baku isn't the same instant as "Tuesday" in New York.
-  See [10](#10-time-timezones-and-the-weekly-review).
+  See [10](#10-time-and-timezones).
 - **Deleting a user deletes everything** through `onDelete: Cascade`. A core with habits
   can't be deleted (the service returns `409 CORE_NOT_EMPTY`); you archive it instead.
 - **Constraints Prisma can't express** (target ≥ 1, `timesPerWeek` between 1 and 7, log value ≥ 0)
   are `CHECK` constraints added by hand in the migration SQL. The database is the last line of
   defence even if the code has a bug.
-- **Transactions and row locks.** Writes that read-then-modify (logging, weekly reviews, undo) run
+- **Transactions and row locks.** Writes that read-then-modify (logging, editing a habit) run
   in `prisma.$transaction(...)` and lock the habit row with `SELECT … FOR UPDATE`. Two requests
   touching the same habit at the same moment are processed one after the other instead of
   overwriting each other.
-- **Unique constraints as locks.** `WeeklyReview` is unique on `(userId, weekStart)`. If two
-  requests try to create the same review at once, one wins and the other gets a unique-violation
-  error, which the code catches and turns into "read the winner's review". This makes the review
-  **idempotent** (running it twice has the same effect as once).
 
 ---
 
@@ -532,8 +524,8 @@ There are **no roles** and no admins. Every logged-in user has the same rights, 
 own records. This is enforced in a simple, consistent way:
 
 - **Every query filters by the owner.** Services always look things up as
-  `findFirst({ where: { id, userId } })`, never by `id` alone. Nested records are checked through
-  their parent (`targetChange` where `habit.userId = …`). Services like `CoresService.findOwned()`
+  `findFirst({ where: { id, userId } })`, never by `id` alone. Nested records are only reached
+  through a parent that passed this check (a habit's target changes are loaded after the habit). Services like `CoresService.findOwned()`
   wrap this so other services reuse it.
 - **Someone else's record is a 404, not a 403.** A 403 would confirm that the id exists. To an
   outsider, another user's habit and a habit that doesn't exist look identical.
@@ -651,7 +643,7 @@ Every non-2xx response has the same body, defined in
 | 401 | `UNAUTHENTICATED`, `INVALID_CREDENTIALS` (login) |
 | 403 | `CSRF_INVALID`, `INVALID_INVITE_CODE`, `REGISTRATION_CLOSED`, `INVALID_CREDENTIALS` (re-entered password) |
 | 404 | `CORE_NOT_FOUND`, `HABIT_NOT_FOUND`, … |
-| 409 | `USERNAME_TAKEN`, `CORE_ARCHIVED`, `CORE_NOT_EMPTY`, `HABIT_ARCHIVED`, `UNDO_NOT_ALLOWED` |
+| 409 | `USERNAME_TAKEN`, `CORE_ARCHIVED`, `CORE_NOT_EMPTY`, `HABIT_ARCHIVED` |
 | 429 | `TOO_MANY_REQUESTS` |
 | 503 | `SERVICE_UNAVAILABLE` (health check can't reach the database) |
 
@@ -666,11 +658,10 @@ All routes are under `/api/v1` and need a session unless marked *public*.
 | `auth` | `GET /auth/csrf` *(public)*, `POST /auth/register` *(public)*, `POST /auth/login` *(public)*, `GET /auth/me`, `POST /auth/logout` *(public)*, `POST /auth/logout-all` | Sessions, CSRF, credentials ([7](#7-authentication-and-security)). |
 | `users` | `PATCH /me`, `POST /me/password`, `POST /me/onboarding/complete`, `DELETE /me` | Profile (name, timezone), password, onboarding flag, account deletion. |
 | `cores` | `GET/POST /cores`, `POST /cores/batch`, `PUT /cores/order`, `PATCH/DELETE /cores/:id`, `POST /cores/:id/archive`, `…/unarchive` | Life areas. Archiving a core archives its active habits with the same timestamp. |
-| `habits` | `GET/POST /habits`, `PUT /habits/order`, `GET/PATCH/DELETE /habits/:id`, `GET /habits/:id/target-history`, `POST /habits/:id/archive`, `…/unarchive` | Habits. Editing a target, weekly count, weekdays or daily interval by hand records a `MANUAL` `TargetChange`. |
+| `habits` | `GET/POST /habits`, `PUT /habits/order`, `GET/PATCH/DELETE /habits/:id`, `POST /habits/:id/archive`, `…/unarchive` | Habits. Editing a target, weekly count, weekdays or daily interval records a `TargetChange`, so past days keep their old values ([10.3](#103-target-snapshots)). |
 | `logs` | `GET /habits/:id/logs`, `PUT /habits/:id/logs/:date`, `POST /habits/:id/logs/:date/increment`, `DELETE /habits/:id/logs/:date` | Recording what you did. Only today and the 6 days before can be logged. A value of 0 deletes the log. `increment` is an atomic SQL upsert, so two quick taps on "+1" never lose a count. |
-| `today` | `GET /today?date=` | The Today screen in one call: habits due on that date grouped by time of day, progress, streaks, weekly quotas, "target changed" badges, and whether a review is waiting. Three queries, then everything is computed in memory. |
-| `reviews` | `GET /reviews`, `GET /reviews/latest`, `GET /reviews/:weekStart`, `POST /reviews/:id/seen`, `POST /target-changes/:id/undo` | Weekly reviews and undoing a level-up or deload ([10.3](#103-weekly-reviews-a-cron-job-without-a-cron)). |
-| `stats` | `GET /stats/overview`, `GET /stats/habits/:id` | Completion rates, heatmaps, streaks and target-over-time for a date range. |
+| `today` | `GET /today?date=` | The Today screen in one call: habits due on that date grouped by time of day, progress, streaks and weekly quotas. Three queries, then everything is computed in memory. |
+| `stats` | `GET /stats/overview`, `GET /stats/habits/:id` | Completion rates, heatmaps and streaks for a date range. |
 | `health` | `GET /health` *(public)* | Pings the database. Used by Docker's health check. |
 
 Each module follows the same layout: `x.controller.ts` (routes), `x.service.ts` (logic and
@@ -683,7 +674,7 @@ column later.
 
 ---
 
-## 10. Time, timezones and the weekly review
+## 10. Time and timezones
 
 Time is the trickiest part of a habit tracker, so it gets its own section.
 
@@ -699,46 +690,17 @@ stored in `date` columns. Weeks run Monday to Sunday in the user's timezone.
 
 Nothing in the services calls `new Date()` directly. They ask the injected
 [`Clock`](../apps/api/src/clock/clock.ts) for `clock.now()`. In tests, a `TestClock` replaces it, so
-a test can say "it's now Sunday 23:59 in Baku… now it's Monday 00:01" and check that the weekly
-review, undo deadlines and the backfill window behave correctly, including across daylight-saving
-changes. (Session expiry is the exception: it uses real time.)
+a test can say "it's now Saturday in Baku… now it's Sunday" and check that "today",
+the backfill window and edits that take effect from today behave correctly. (Session expiry is the
+exception: it uses real time.)
 
-### 10.3 Weekly reviews: a cron job without a cron
-
-Each week, every habit gets a verdict: `LEVEL_UP` (≥ 85 % completion two weeks in a row),
-`DELOAD` (below 50 %), or `HOLD`. A habit with Levels off (the default) always holds. The thresholds are in
-[`progression/config.ts`](../packages/shared/src/progression/config.ts) and the decision itself is
-the pure function `decideForHabit()` in `shared`.
-
-The interesting part is **when** it runs. There's no scheduler. Instead,
-[`ReviewsService.ensureDue(user)`](../apps/api/src/reviews/reviews.service.ts) is called at the start
-of every request that shows or depends on this week's targets (Today, writing a log, editing a
-habit, fetching the latest review). It checks: "has last week been reviewed for this user?" If not,
-it runs the review right now, in one transaction:
-
-1. Lock all of the user's habit rows (so log writes wait).
-2. Insert the `WeeklyReview` row first, to claim the week. A concurrent request fails on the
-   unique `(userId, weekStart)` constraint and reads this review instead.
-3. For each habit, call `decideForHabit()`; for level-ups and deloads, update the habit and record
-   a `TargetChange` with an **undo deadline**: the end of the week the new target applies to.
-4. Save the summary.
-
-The result is the same as a job running at Monday 00:00 in every user's own timezone, without any
-infrastructure, and it handles users who skip weeks: their first visit triggers the review. A week
-with no logs at all is treated as a break ("inactive"), not as struggling, so nobody gets
-deloaded for being on holiday.
-
-**Undo** (`POST /target-changes/:id/undo`) restores the previous value if
-`undoBlockReason()` allows it: it's an automatic change (not `MANUAL`), not already undone, still
-before the deadline, nothing has been logged since it took effect, and the habit's value hasn't been
-edited since. Otherwise it returns `409 UNDO_NOT_ALLOWED` with the reason.
-
-### 10.4 Target snapshots
+### 10.3 Target snapshots
 
 Each `HabitLog` stores the target that applied **on that day** (`targetSnapshot`). Backfilling
-Saturday after Monday's level-up uses Saturday's (old) target, and past progress percentages never
-change retroactively. The `TargetChange` history plus `targetOn(date, …)` tells you the target on
-any date.
+Saturday after you raised the target on Monday uses Saturday's (old) target, and past progress
+percentages never change retroactively. The `TargetChange` history plus `targetOn(date, …)` tells
+you the target on any date, and `scheduleOn(date, …)` does the same for the weekly count, weekdays
+and interval, so an edit never rewrites which past days were due.
 
 ---
 
@@ -749,21 +711,20 @@ HTTP. It contains:
 
 | Folder | What's in it |
 |---|---|
-| `schemas/` | zod schemas for every request (auth, user, core, habit, log, review, stats). |
+| `schemas/` | zod schemas for every request (auth, user, core, habit, log, stats). |
 | `types/` | Response shapes (DTOs) the API returns and the web app consumes. |
 | `errors.ts` | The list of error codes and the error body type. |
 | `dates/`, `timezone.ts` | `LocalDate`, `todayIn`, week math, timezone validation. |
-| `schedule/` | "Is this habit scheduled on this date?", including a daily habit's "every N days". |
+| `schedule/` | "Is this habit scheduled on this date?", including a daily habit's "every N days"; what the target and schedule were on a past date (`targetOn`, `scheduleOn`). |
 | `progress/` | Progress per log, weekly completion rates, streaks, habit history. |
-| `progression/` | Adaptive difficulty: eligibility, cooldowns, step sizes, the decision, undo rules. |
-| `stats/` | Ranges, daily series, heatmaps, target-over-time. |
+| `stats/` | Ranges, daily series, heatmaps. |
 
 **Why put domain logic here instead of in services?**
 
 - **Testable in isolation.** Pure functions take values and return values, so unit tests are fast
   and need no database. Most `*.spec.ts` files are here.
-- **One source of truth.** The web app will import the same functions to show previews ("this
-  habit will level up if you keep going") that match what the server will actually do.
+- **One source of truth.** The web app can import the same functions, so anything it works out on
+  its own ("is this habit due today?") matches what the server will say.
 - **Services stay about I/O**: load the rows, call the pure function, save the result.
 
 The API imports it as `@notch/shared` (a pnpm workspace link). It's built with `tsdown` to
@@ -775,7 +736,7 @@ The API imports it as `@notch/shared` (a pnpm workspace link). It's built with `
 
 There's no admin UI and no email, so account management happens on the server from the command
 line. The scripts in [`src/cli/`](../apps/api/src/cli/) boot a **minimal Nest application context**
-([`cli.module.ts`](../apps/api/src/cli/cli.module.ts): config, database, clock, auth, reviews; no
+([`cli.module.ts`](../apps/api/src/cli/cli.module.ts): config, database, clock, auth; no
 HTTP server) and reuse the same services as the API, so the rules are identical.
 
 ```bash
@@ -783,8 +744,10 @@ pnpm --filter @notch/api build                                    # scripts run 
 pnpm --filter @notch/api user:create emin --timezone=Asia/Baku    # skips invite code and MAX_USERS
 pnpm --filter @notch/api user:set-password emin                   # also logs out everywhere
 pnpm --filter @notch/api seed --timezone=Asia/Baku                # dev only: demo / demo-password
-pnpm --filter @notch/api review:run demo --week=2026-11-09        # dev only: force a weekly review
 ```
+
+The seed (re)creates the demo user with 8 weeks of logs up to today, including one target edit and
+one weekday edit, so history-dependent screens have something to show.
 
 Passwords are typed twice without being echoed, or read from the first line of stdin when piped.
 
@@ -806,8 +769,7 @@ pnpm test     # unit + e2e across the monorepo
   - Tests use supertest to send HTTP requests, including cookies and CSRF headers, and check
     responses and database state.
   - Highlights: `auth.e2e-spec.ts` (sessions, CSRF, throttling, fixation), `ownership.e2e-spec.ts`
-    (the cross-user 404 matrix), `reviews.e2e-spec.ts` (timezones and DST), `today` and `stats`
-    (checked against hand-computed numbers).
+    (the cross-user 404 matrix), `today` and `stats` (checked against hand-computed numbers).
 
 CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs lint, typecheck, tests, build
 and the Prisma drift check on every push and pull request.
@@ -875,14 +837,11 @@ malformed.
 | Term | Meaning |
 |---|---|
 | **Core** | A life area (Health, Career…) that groups habits. |
-| **Deload** | Lowering a habit's target after a bad week. |
 | **DI (dependency injection)** | Nest creates services and passes them into constructors, instead of code calling `new`. |
 | **DTO** | "Data transfer object": the JSON shape the API sends, as opposed to the database row. |
 | **Guard** | A Nest class that decides whether a request may reach its handler. |
 | **HMAC** | A signature made with a secret key; anyone with the key can verify it, nobody without it can forge it. |
-| **Idempotent** | Doing it twice has the same effect as doing it once. |
 | **IANA timezone** | A name like `Europe/Berlin`, which knows its own daylight-saving rules. |
-| **Level-up** | Raising a habit's target after consistently good weeks. |
 | **LocalDate** | A calendar date string (`YYYY-MM-DD`) in the user's own timezone. |
 | **Migration** | A versioned SQL file that changes the database schema. |
 | **Pipe** | A Nest class that validates and transforms one handler parameter. |

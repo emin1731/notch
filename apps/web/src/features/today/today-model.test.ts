@@ -28,8 +28,6 @@ const gym = todayHabit({
 const day: TodayResponse = {
   date,
   dayProgress: 0.25,
-  pendingReview: null,
-  welcomeBack: false,
   groups: [{ timeOfDay: 'ANYTIME', habits: [water, run] }],
   weeklyQuota: [gym],
 };
@@ -98,12 +96,10 @@ describe('dates', () => {
     expect(clampDate('yesterday', date)).toBeNull();
   });
 
-  it('mentions the review only for a day in an earlier week', () => {
+  it('names the day being logged, and says nothing for today', () => {
     expect(backfillNote(date, date)).toBeNull();
-    // 2026-11-19 is a Thursday; the 17th is the same week, the 15th (Sunday) the week before.
+    // 2026-11-19 is a Thursday.
     expect(backfillNote('2026-11-17', date)).toBe('Logging for Tuesday.');
-    expect(backfillNote('2026-11-15', date)).toBe(
-      "Logging for Sunday. Last week's level changes stay as they are.",
-    );
+    expect(backfillNote('2026-11-15', date)).toBe('Logging for Sunday.');
   });
 });

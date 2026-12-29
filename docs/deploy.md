@@ -182,7 +182,7 @@ To let someone register through the app:
 2. Run `docker compose up -d api`.
 3. Give them the `INVITE_CODE`.
 
-The demo seed and `review:run` refuse to run in production.
+The demo seed refuses to run in production.
 
 ## Logs and health
 

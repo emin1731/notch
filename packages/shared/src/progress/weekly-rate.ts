@@ -1,6 +1,6 @@
 import type { LocalDate } from '../dates/local-date.js';
 import { weekRange } from '../dates/week.js';
-import { scheduleOn } from '../progression/history.js';
+import { scheduleOn } from '../schedule/history.js';
 import { isScheduledOn } from '../schedule/is-scheduled.js';
 import type { HabitHistory } from './history.js';
 import { isHit } from './progress.js';

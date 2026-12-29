@@ -1,6 +1,11 @@
-import type { ScheduleType } from '@notch/shared';
-import type { HabitUnits } from './change-format';
+import type { HabitType, ScheduleType } from '@notch/shared';
 import { formatValue } from './habit-format';
+
+/** The habit's type and unit, to say values in its terms. */
+export interface HabitUnits {
+  type: HabitType;
+  unit: string | null;
+}
 
 /** "87%", or "—" when there was nothing to count. */
 export const percent = (rate: number | null) =>

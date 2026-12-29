@@ -1,9 +1,8 @@
 import type { LocalDate } from '../dates/local-date.js';
 import { addDays } from '../dates/week.js';
-import type { TargetField } from '../enums.js';
 import type { HabitHistory } from '../progress/history.js';
 import { isHit } from '../progress/progress.js';
-import { type ChangeLite, targetOn, valueOn } from '../progression/history.js';
+import { targetOn } from '../schedule/history.js';
 import { isDueOn } from './habit-stats.js';
 import type { DateWindow } from './range.js';
 
@@ -34,30 +33,6 @@ export function buildHeatmap(
     });
   }
   return days;
-}
-
-/** Step points for a chart: the value at the window start, then each change inside it. */
-export function targetSeries(
-  field: TargetField,
-  current: number,
-  changes: readonly ChangeLite[],
-  window: DateWindow,
-): { date: LocalDate; target: number }[] {
-  const points = [{ date: window.from, target: valueOn(field, window.from, current, changes) }];
-  const dates = changes
-    .filter(
-      (change) =>
-        change.field === field &&
-        !change.undone &&
-        change.effectiveFrom > window.from &&
-        change.effectiveFrom <= window.to,
-    )
-    .map((change) => change.effectiveFrom)
-    .toSorted();
-  for (const date of new Set(dates)) {
-    points.push({ date, target: valueOn(field, date, current, changes) });
-  }
-  return points;
 }
 
 /**

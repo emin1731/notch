@@ -3,7 +3,7 @@ import { addDays, weekStartOf } from '../dates/week.js';
 import type { HabitHistory } from '../progress/history.js';
 import { isHit } from '../progress/progress.js';
 import { weekStats } from '../progress/weekly-rate.js';
-import { scheduleOn } from '../progression/history.js';
+import { scheduleOn } from '../schedule/history.js';
 import { isScheduledOn } from '../schedule/is-scheduled.js';
 import type { DateWindow } from './range.js';
 

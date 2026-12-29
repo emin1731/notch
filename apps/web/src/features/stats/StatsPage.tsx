@@ -160,7 +160,7 @@ function Overview({
         </Panel>
 
         {/* Under "By core", so both rows share the chart's columns. */}
-        <dl aria-label="Key numbers" className="grid gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-1">
+        <dl aria-label="Key numbers" className="grid gap-4 sm:gap-6">
           <Kpi
             label="Best streak"
             value={best ? String(best.currentStreak) : '—'}
@@ -169,12 +169,6 @@ function Overview({
                 ? `${streakUnit(best.currentStreak, scheduleOf(best.habitId) ?? 'DAILY')} · ${best.name}`
                 : 'No streak going yet'
             }
-          />
-          <Kpi
-            label="Target changes"
-            value={`↑${data.changes.levelUps} ↓${data.changes.deloads}`}
-            valueLabel={`${data.changes.levelUps} up, ${data.changes.deloads} eased off`}
-            detail={`${data.changes.levelUps} up · ${data.changes.deloads} eased off`}
           />
         </dl>
       </div>

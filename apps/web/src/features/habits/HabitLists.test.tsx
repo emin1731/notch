@@ -119,7 +119,7 @@ describe('habits on a core card', () => {
     await user.click(screen.getByRole('button', { name: 'Water actions' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete Water?' });
-    expect(dialog).toHaveTextContent('This deletes its logs and level history.');
+    expect(dialog).toHaveTextContent('This deletes all its logs.');
     await user.click(within(dialog).getByRole('button', { name: 'Delete habit' }));
 
     await waitFor(() =>

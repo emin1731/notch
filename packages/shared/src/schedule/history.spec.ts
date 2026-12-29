@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ScheduleSnapshot } from '../schedule/is-scheduled.js';
-import { daysToMask } from '../schedule/days.js';
+import { daysToMask } from './days.js';
+import type { ScheduleSnapshot } from './is-scheduled.js';
 import { type ChangeLite, scheduleOn, targetOn } from './history.js';
 
 const change = (
@@ -9,12 +9,10 @@ const change = (
   toValue: number,
   extra: Partial<ChangeLite> = {},
 ): ChangeLite => ({
-  kind: 'MANUAL',
   field: 'TARGET_VALUE',
   fromValue,
   toValue,
   effectiveFrom,
-  undone: false,
   createdAt: new Date(`${effectiveFrom}T12:00:00Z`),
   ...extra,
 });
@@ -30,11 +28,6 @@ describe('targetOn', () => {
     expect(targetOn('2026-11-09', 25, changes)).toBe(22);
     expect(targetOn('2026-11-22', 25, changes)).toBe(22);
     expect(targetOn('2026-11-23', 25, changes)).toBe(25);
-  });
-
-  it('ignores undone changes', () => {
-    const changes = [change('2026-11-09', 20, 22), change('2026-11-16', 22, 24, { undone: true })];
-    expect(targetOn('2026-11-20', 22, changes)).toBe(22);
   });
 
   it('uses the later of two changes on the same day', () => {

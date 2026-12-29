@@ -23,11 +23,6 @@ describe('createHabitSchema', () => {
       timesPerWeek: null,
       intervalDays: 1,
       timeOfDay: 'ANYTIME',
-      adaptiveEnabled: false,
-      stepType: 'PERCENT',
-      stepValue: 10,
-      minTarget: null,
-      maxTarget: null,
     });
   });
 
@@ -46,7 +41,6 @@ describe('createHabitSchema', () => {
     expect(issues(meditate)).toEqual([]);
     expect(issues({ ...meditate, targetValue: 630 })).toEqual(['targetValue']);
     expect(issues({ ...meditate, targetValue: 25 * 3600 })).toEqual(['targetValue']);
-    expect(issues({ ...meditate, stepType: 'ABSOLUTE', stepValue: 90 })).toEqual(['stepValue']);
   });
 
   it('only count habits have a unit', () => {
@@ -81,25 +75,6 @@ describe('createHabitSchema', () => {
     const weekly = { ...base, scheduleType: 'TIMES_PER_WEEK', timesPerWeek: 3 };
     expect(createHabitSchema.parse(weekly).intervalDays).toBeNull();
     expect(issues({ ...weekly, intervalDays: 2 })).toEqual(['intervalDays']);
-  });
-
-  it('bounds must contain the current value', () => {
-    expect(issues({ ...base, minTarget: 10, maxTarget: 40 })).toEqual([]);
-    expect(issues({ ...base, minTarget: 25 })).toEqual(['minTarget']);
-    expect(issues({ ...base, maxTarget: 15 })).toEqual(['maxTarget']);
-    expect(issues({ ...base, minTarget: 30, maxTarget: 10 })).toContain('maxTarget');
-  });
-
-  it('a non-adaptive toggle has no bounds; a weekly toggle caps them at 7', () => {
-    const toggle = { coreId, name: 'X', type: 'TOGGLE', scheduleType: 'DAILY' };
-    expect(issues({ ...toggle, maxTarget: 3 })).toEqual(['minTarget']);
-    const weekly = { ...toggle, scheduleType: 'TIMES_PER_WEEK', timesPerWeek: 3 };
-    expect(issues({ ...weekly, maxTarget: 6 })).toEqual([]);
-    expect(issues({ ...weekly, maxTarget: 8 })).toEqual(['maxTarget']);
-  });
-
-  it('percent steps are at most 100', () => {
-    expect(issues({ ...base, stepValue: 101 })).toEqual(['stepValue']);
   });
 });
 

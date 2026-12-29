@@ -7,7 +7,7 @@ import { historyOf } from './habit-history.js';
 
 /**
  * 404 unless it's the user's habit; then holds its row lock until the transaction ends, so writes
- * to the same habit (and the weekly review, which locks all of the user's habits) run one by one.
+ * to the same habit run one by one.
  */
 export async function lockOwnedHabit(
   tx: Prisma.TransactionClient,

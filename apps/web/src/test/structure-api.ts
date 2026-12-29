@@ -1,11 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- request bodies in a test fake */
-import {
-  adaptiveApplicable,
-  type CoreColor,
-  type CoreDto,
-  type HabitDetailDto,
-  type HabitDto,
-} from '@notch/shared';
+import { type CoreColor, type CoreDto, type HabitDetailDto, type HabitDto } from '@notch/shared';
 import { http, HttpResponse } from 'msw';
 import { API, apiError } from './auth';
 import { server } from './server';
@@ -38,31 +32,22 @@ export interface Call {
  * tests. `fail` makes the next matching request fail with the given error.
  */
 export function fakeHabit(fields: Partial<HabitDto> & Pick<HabitDto, 'coreId' | 'name'>): HabitDto {
-  const habit: HabitDto = {
+  return {
     id: nextId(),
     type: 'TOGGLE',
     unit: null,
     targetValue: 1,
-    initialTargetValue: 1,
     scheduleType: 'DAILY',
     daysOfWeek: [],
     timesPerWeek: null,
     intervalDays: (fields.scheduleType ?? 'DAILY') === 'DAILY' ? 1 : null,
-    initialTimesPerWeek: null,
     timeOfDay: 'ANYTIME',
-    adaptiveEnabled: false,
-    adaptiveApplicable: false,
-    stepType: 'PERCENT',
-    stepValue: 10,
-    minTarget: null,
-    maxTarget: null,
     longestStreak: 0,
     startDate: '2026-11-01',
     sortOrder: 0,
     archivedAt: null,
     ...fields,
   };
-  return { ...habit, adaptiveApplicable: adaptiveApplicable(habit) };
 }
 
 export function mockStructureApi(initial: { cores?: FakeCore[]; habits?: HabitDto[] } = {}) {
@@ -115,7 +100,6 @@ export function mockStructureApi(initial: { cores?: FakeCore[]; habits?: HabitDt
   const habitDetail = (habit: HabitDto): HabitDetailDto => ({
     ...habit,
     currentStreak: 0,
-    recentChanges: [],
   });
   const findHabit = (id: string) => state.habits.find((habit) => habit.id === id);
 
@@ -139,8 +123,6 @@ export function mockStructureApi(initial: { cores?: FakeCore[]; habits?: HabitDt
       if (core?.archivedAt) return apiError(409, 'CORE_ARCHIVED');
       const habit = fakeHabit({
         ...body,
-        initialTargetValue: body.targetValue,
-        initialTimesPerWeek: body.timesPerWeek,
         startDate: body.startDate ?? '2026-11-18',
       });
       state.habits.push(habit);

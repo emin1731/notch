@@ -15,8 +15,6 @@ export const queryKeys = {
     list: (filters: object = {}) => ['habits', filters] as const,
   },
   habit: (id: string) => ['habit', id] as const,
-  /** Under `habit(id)`, so whatever refreshes the habit refreshes its history too. */
-  habitTargetHistory: (id: string) => ['habit', id, 'target-history'] as const,
   cores: {
     all: ['cores'] as const,
     list: (includeArchived: boolean) => ['cores', { includeArchived }] as const,
@@ -25,6 +23,8 @@ export const queryKeys = {
     all: ['stats'] as const,
     overview: (range: string) => ['stats', 'overview', range] as const,
     habit: (id: string, range: string) => ['stats', 'habit', id, range] as const,
+    /** Every range of one habit's stats. */
+    habitAll: (id: string) => ['stats', 'habit', id] as const,
   },
 };
 
@@ -65,13 +65,6 @@ export const invalidate = {
       queryKeys.cores.all,
       queryKeys.habits.all,
       queryKeys.today.all,
-      queryKeys.stats.all,
-    ]),
-  undo: (client: QueryClient, { habitId }: { habitId: string }) =>
-    invalidateAll(client, [
-      queryKeys.today.all,
-      queryKeys.habits.all,
-      queryKeys.habit(habitId),
       queryKeys.stats.all,
     ]),
 };

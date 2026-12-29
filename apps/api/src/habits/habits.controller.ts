@@ -8,7 +8,6 @@ import {
   idsOrderSchema,
   type ListHabitsQuery,
   listHabitsQuerySchema,
-  type TargetChangeDto,
   type UpdateHabitInput,
   updateHabitSchema,
 } from '@notch/shared';
@@ -62,14 +61,6 @@ export class HabitsController {
     @ZodBody(updateHabitSchema) body: UpdateHabitInput,
   ): Promise<HabitDetailDto> {
     return this.habits.update(user, id, body);
-  }
-
-  @Get(':id/target-history')
-  targetHistory(
-    @CurrentUser() user: AuthUser,
-    @IdParam('id', habitNotFound) id: string,
-  ): Promise<TargetChangeDto[]> {
-    return this.habits.targetHistory(user.id, id);
   }
 
   @Post(':id/archive')

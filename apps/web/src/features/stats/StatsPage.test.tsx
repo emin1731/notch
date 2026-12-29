@@ -31,7 +31,6 @@ const overview = statsOverview({
     { habitId: journal.id, name: 'Journal', currentStreak: 16 },
     { habitId: gym.id, name: 'Gym', currentStreak: 8 },
   ],
-  changes: { levelUps: 3, deloads: 1 },
 });
 
 const keyNumbers = () => screen.findByLabelText('Key numbers');
@@ -50,7 +49,6 @@ describe('stats page', () => {
     expect(await completion()).toHaveTextContent('87%of what you planned');
     const numbers = await keyNumbers();
     expect(numbers).toHaveTextContent('Best streak16days · Journal');
-    expect(within(numbers).getByLabelText('3 up, 1 eased off')).toBeInTheDocument();
 
     const cores = screen.getByRole('region', { name: 'By core' });
     expect(

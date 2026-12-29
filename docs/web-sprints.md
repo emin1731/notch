@@ -4,6 +4,8 @@ The web app (`apps/web`) split into sprints, after the backend ([backend-sprints
 
 > **Update, 2026-11-22:** goals and milestones were removed from the product after these sprints. Every habit still belongs to one core, and that's the whole structure now. The parts below about goals, milestones and the celebration are kept as a record of what was built; the [plan](habit-tracker-implementation-plan.md) describes the product as it is.
 
+> **Update, 2026-12-27:** Levels (adaptive difficulty), the weekly review and undo were removed. Targets now change only when edited; each edit is still recorded so past days keep their values. The parts below about levels, reviews and undo (the review page, the Today badges, the target chart and the onboarding's third step) are kept as a record of what was built.
+
 **Ground rules for every sprint**
 
 - The web app builds on `@notch/shared`: the same zod schemas validate forms, and its response types are the API contract. Business rules (progress, streaks, step math, level preview) are never reimplemented in components; they're imported from the shared package.

@@ -37,10 +37,8 @@
 | Structure | Cores → Habits; every habit belongs to one core |
 | Habits | Three types (toggle, count, duration); three schedules (daily or every N days, specific days, X times per week); time-of-day grouping; archive/delete; reorder |
 | Logging | One-click toggle, +/− counter, duration timer or manual minutes; partial progress; backfill up to 7 days |
-| Today screen | Habits grouped by time of day, progress per habit, daily completion %, weekly quota for times-per-week habits, streaks, "target changed" badges |
-| Adaptive difficulty | Opt-in per habit ("Levels"); weekly evaluation; automatic level-up / deload / hold; undo; change history |
-| Weekly review | Summary of the past week and of all applied changes, with undo |
-| Stats | Overall and per-core completion, per-habit heatmap, streaks, target-over-time chart |
+| Today screen | Habits grouped by time of day, progress per habit, daily completion %, weekly quota for times-per-week habits, streaks |
+| Stats | Overall and per-core completion, daily completion, top streaks, per-habit heatmap and totals |
 | Tone | "Firm but friendly" copy throughout |
 
 ### 1.2 Explicitly not in this version
@@ -90,7 +88,7 @@ A habit has a `startDate`: the local today by default, up to 6 days back (the ba
 
 A `DAILY` habit with an interval of N is due on its start date, then every N days (every 2 days from Monday: Monday, Wednesday, Friday, Sunday, Tuesday…). With N = 1 it's due every day.
 
-**Editing a schedule.** The habit type and the schedule type are fixed: to change either, create a new habit. The interval of a `DAILY` habit, the weekdays of a `SPECIFIC_DAYS` habit and the quota of a `TIMES_PER_WEEK` habit can be edited. Like target edits, each edit is recorded as a `MANUAL` `TargetChange` (field `INTERVAL_DAYS`, `DAYS_OF_WEEK` as a bitmask, Mon = 1 … Sun = 64, or `TIMES_PER_WEEK`) effective from the local today, so history is read with `scheduleOn(date)` / `targetOn(date)` and past weeks keep the schedule they had. A new interval counts from the day it takes effect: that day is due, then every N days after it. Days before it keep the old rhythm. An interval edited before the habit has started counts from its start date. `scheduleOn` returns the interval together with the day it started (`intervalFrom`).
+**Editing a schedule.** The habit type and the schedule type are fixed: to change either, create a new habit. The interval of a `DAILY` habit, the weekdays of a `SPECIFIC_DAYS` habit and the quota of a `TIMES_PER_WEEK` habit can be edited. Like target edits, each edit is recorded as a `TargetChange` (field `INTERVAL_DAYS`, `DAYS_OF_WEEK` as a bitmask, Mon = 1 … Sun = 64, or `TIMES_PER_WEEK`) effective from the local today, so history is read with `scheduleOn(date)` / `targetOn(date)` and past weeks keep the schedule they had. Several edits on one day fold into one change, which is removed if the value goes back to where it was. A new interval counts from the day it takes effect: that day is due, then every N days after it. Days before it keep the old rhythm. An interval edited before the habit has started counts from its start date. `scheduleOn` returns the interval together with the day it started (`intervalFrom`).
 
 ### 2.4 Logging
 
@@ -104,9 +102,8 @@ A `DAILY` habit with an interval of N is due on its start date, then every N day
 - **Progress:** `min(value / targetSnapshot, 1)`.
 - **Backfill:** logs can be created or edited for today and the previous 6 days, never for the future and never before `startDate`.
 - **Logs on unscheduled days** (e.g. a Mon/Wed/Fri habit logged on Tuesday) are allowed and stored. They count as a "bonus" in stats and do not affect rates or streaks.
-- Editing a log in a week that has already been reviewed does **not** change that review retroactively. The UI says so with a small note.
 
-### 2.5 Completion rate (used by adaptive difficulty and stats)
+### 2.5 Completion rate (used by stats and streaks)
 
 For one habit and one week (Monday–Sunday):
 
@@ -127,79 +124,7 @@ For stats over arbitrary ranges, the same logic applies per day (`DAILY`, `SPECI
 - Each day's schedule is read from the change history (`scheduleOn`), so editing a habit's interval, weekdays or weekly quota doesn't rewrite past streaks.
 - **Current streak** is computed on read, from the habit's full log history. **Longest streak** is stored on the habit and recomputed (in the same transaction) whenever a log for that habit changes.
 
-### 2.7 Adaptive difficulty
-
-Adaptive difficulty ("Levels" in the UI) is **opt-in per habit**. A new habit starts with `adaptiveEnabled = false`, and the user switches it on in the habit form. A habit with Levels off is still in the weekly review with its rate, but it always holds (`NOT_ADAPTIVE`). The step and bounds below only apply once Levels is on.
-
-#### What progresses
-
-| Habit | Progressing field | Step |
-|---|---|---|
-| `COUNT` (any schedule) | `targetValue` | `PERCENT` (default 10%) or `ABSOLUTE` units |
-| `DURATION` (any schedule) | `targetValue` | `PERCENT` (default 10%) or `ABSOLUTE` minutes |
-| `TOGGLE` + `TIMES_PER_WEEK` | `timesPerWeek` | always +1 / −1 |
-| `TOGGLE` + `DAILY` / `SPECIFIC_DAYS` | — | **not adaptive** (the UI hides the setting and explains why) |
-
-The interval of a `DAILY` habit and the weekdays of a `SPECIFIC_DAYS` habit never change automatically; only the user edits them.
-
-#### Step size
-
-- `PERCENT`: `increment = max(minIncrement, round(current × stepValue / 100))`
-- `ABSOLUTE`: `increment = stepValue` (in units, or in seconds for duration)
-- `minIncrement`: 1 unit for `COUNT`, 60 s for `DURATION`, 1 for frequency.
-- `DURATION` targets are always rounded to whole minutes.
-
-#### Bounds
-
-- `minTarget`: defaults to 50% of the initial target, rounded (min 1 unit / 60 s / 1×). User-editable.
-- `maxTarget`: optional, user-editable. For frequency, the hard max is 7.
-- A level-up at `maxTarget` or a deload at `minTarget` becomes a `HOLD`, with the reason `"at max"` or `"at min"`.
-
-#### Eligible week
-
-A week counts as **eligible** for a habit only if:
-
-1. the habit existed and was not archived for the whole week (`startDate <= weekStart`), and
-2. the progressing field had the **same value for the whole week**, and the weekdays or interval didn't change during it, and
-3. at least one day was due (a week with no due day has no rate, so the habit holds).
-
-Undone changes are treated as if they never happened. Manual edits do count as changes.
-
-#### Decision rules (evaluated for the week that just ended, W)
-
-```
-if W is not eligible                  → HOLD   (reason: "not enough data")
-else if rate(W) < 0.50                → DELOAD
-else if rate(W) >= 0.85
-     and W-1 is eligible
-     and rate(W-1) >= 0.85
-     and target was the same in W-1 and W   → LEVEL_UP
-else                                  → HOLD
-```
-
-- **Level-up** sets the target to `current + increment`, clamped to `maxTarget`.
-- **Deload:** if the current value came from a non-undone `LEVEL_UP` (the latest non-undone change of the progressing field is a level-up whose `toValue` is the current value), it returns to that change's `fromValue`. Otherwise it sets `current − increment`. Either way, the result is clamped to `minTarget`.
-- **Cooldown:** if a change of kind K was undone during the previous review cycle, the habit cannot receive another change of kind K in this review. It gets a `HOLD` instead, with the reason `"cooldown after undo"`. The previous review's changes took effect on the Monday of the week under review, so this is "an undone change of kind K with `effectiveFrom` = W's Monday".
-- **"Changed during the week"** means a non-undone change of any field (target, quota, weekdays or interval) with `effectiveFrom` after W's Monday and on or before its Sunday. A change taking effect on the Monday itself (last review's level-up, or an edit made that Monday) leaves the whole week at one value. As a guard, a habit whose value was edited after W ended but before the review ran is also not eligible.
-- **Inactive week:** if the user logged **nothing at all** across all habits during W, every habit gets a `HOLD` and the review is flagged `inactive`. This avoids punishing vacations. The app shows a "welcome back" message instead of deloading everything.
-- Only the most recent completed week is evaluated. If the user was away for several weeks, the missed weeks are not evaluated one by one.
-
-All thresholds live in one config object in the shared package (`PROGRESSION_CONFIG`) so they can be tuned later.
-
-### 2.8 Weekly review and undo
-
-- A review is created for the week that just ended (Monday–Sunday in the **user's timezone**) the first time the user opens or logs anything in the new week. There is no background job. See [6.6](#66-weekly-review-creation) for the mechanics.
-- All decisions are **applied automatically**. Each applied change becomes a `TargetChange` row with `effectiveFrom = Monday of the new week`.
-- **Undo** is available while **all** of these are true:
-  - the week the change took effect hasn't ended yet (`now < effectiveFrom + 7 days`, local midnight), and
-  - the habit has **no log dated on or after `effectiveFrom`** (no log at the new level yet; a log set back to 0 is deleted, so it doesn't count), and
-  - the habit hasn't been edited since (its value is still the change's `toValue`). A manual edit wins over undo.
-- Undoing restores `fromValue` on the habit and sets `undoneAt` on the change.
-- The Today screen shows a badge on every habit whose target changed this week (e.g. "↑ 12 min", "↓ 3× / week"). Tapping it opens a popover with the reason and an Undo button if undo is still allowed.
-- A banner on the Today screen links to the review until the user opens it (`seenAt`). After an inactive week, the "welcome back" message shows with it, also until the review is opened.
-- No review is created for a week in which no active habit existed for the whole week (such as a new user's first, partial week): there's nothing to judge yet.
-
-### 2.9 Cores, archiving and deletion
+### 2.7 Cores, archiving and deletion
 
 | Action | Behaviour |
 |---|---|
@@ -207,7 +132,7 @@ All thresholds live in one config object in the shared package (`PROGRESSION_CON
 | Unarchive core | Restores the core only. Habits are restored individually |
 | Unarchive or create a habit in an archived core | Refused with `409 CORE_ARCHIVED`: unarchive the core first |
 | Delete core | Only allowed if it has no habits (including archived ones) |
-| Archive habit | Hidden from Today, excluded from reviews, kept in stats history |
+| Archive habit | Hidden from Today, kept in stats history |
 | Delete habit | Permanently deletes the habit, its logs and its target changes (confirmation required) |
 
 ---
@@ -224,8 +149,8 @@ All thresholds live in one config object in the shared package (`PROGRESSION_CON
              │  imports                                              │  imports
              ▼                                                       ▼
         ┌──────────────────────── packages/shared ────────────────────────┐
-        │ zod schemas · DTO types · enums · progression & streak logic   │
-        │ schedule helpers · date/week helpers · PROGRESSION_CONFIG      │
+        │ zod schemas · DTO types · enums · progress & streak logic      │
+        │ schedule helpers · date/week helpers · LIMITS                  │
         └─────────────────────────────────────────────────────────────────┘
                                                                      │
                                                               ┌──────▼──────┐
@@ -304,7 +229,6 @@ notch/
 │   │   │       ├── habits/
 │   │   │       ├── logs/
 │   │   │       ├── today/
-│   │   │       ├── progression/  # weekly review, target changes, undo
 │   │   │       └── stats/
 │   │   ├── scripts/              # CLI: create user, set password
 │   │   └── test/                 # e2e tests
@@ -321,7 +245,6 @@ notch/
 │       │   │   ├── today/
 │       │   │   ├── cores/
 │       │   │   ├── habits/
-│       │   │   ├── review/
 │       │   │   ├── stats/
 │       │   │   └── settings/
 │       │   ├── lib/              # api client, query keys, formatters
@@ -362,12 +285,10 @@ datasource db {
 // Every DateTime below without @db.Date is an instant and carries @db.Timestamptz(3) in the real
 // schema; the attribute is left out here to keep the listing readable.
 
-enum HabitType        { TOGGLE COUNT DURATION }
-enum ScheduleType     { DAILY SPECIFIC_DAYS TIMES_PER_WEEK }
-enum TimeOfDay        { MORNING AFTERNOON EVENING ANYTIME }
-enum StepType         { PERCENT ABSOLUTE }
-enum TargetChangeKind { LEVEL_UP DELOAD MANUAL }
-enum TargetField      { TARGET_VALUE TIMES_PER_WEEK DAYS_OF_WEEK INTERVAL_DAYS }   // DAYS_OF_WEEK values are bitmasks; INTERVAL_DAYS is a daily habit's N
+enum HabitType    { TOGGLE COUNT DURATION }
+enum ScheduleType { DAILY SPECIFIC_DAYS TIMES_PER_WEEK }
+enum TimeOfDay    { MORNING AFTERNOON EVENING ANYTIME }
+enum TargetField  { TARGET_VALUE TIMES_PER_WEEK DAYS_OF_WEEK INTERVAL_DAYS }   // DAYS_OF_WEEK values are bitmasks; INTERVAL_DAYS is a daily habit's N
 
 model User {
   id             String    @id @default(uuid())
@@ -382,7 +303,6 @@ model User {
   cores          Core[]
   habits         Habit[]
   logs           HabitLog[]
-  reviews        WeeklyReview[]
   sessions       Session[]
 }
 
@@ -425,19 +345,11 @@ model Habit {
   type                HabitType
   unit                String?                  // COUNT only
   targetValue         Int                      // TOGGLE = 1, COUNT = units, DURATION = seconds
-  initialTargetValue  Int
   scheduleType        ScheduleType
   daysOfWeek          Int[]                    // SPECIFIC_DAYS only, ISO 1..7
   timesPerWeek        Int?                     // TIMES_PER_WEEK only
-  initialTimesPerWeek Int?
   intervalDays        Int?                     // DAILY only: every N days, 1..30 (1 = every day)
   timeOfDay           TimeOfDay    @default(ANYTIME)
-
-  adaptiveEnabled     Boolean      @default(false)
-  stepType            StepType     @default(PERCENT)
-  stepValue           Int          @default(10) // percent, or units/seconds when ABSOLUTE
-  minTarget           Int?                     // applies to the progressing field
-  maxTarget           Int?
 
   longestStreak       Int          @default(0)
   startDate           DateTime     @db.Date    // user-local date
@@ -472,37 +384,16 @@ model HabitLog {
   @@index([userId, date])
 }
 
-model WeeklyReview {
-  id        String         @id @default(uuid())
-  userId    String
-  weekStart DateTime       @db.Date           // Monday of the evaluated week
-  inactive  Boolean        @default(false)
-  summary   Json                              // per-habit rates and decisions, see 5.3
-  seenAt    DateTime?
-  createdAt DateTime       @default(now())
+model TargetChange {                           // one row per edit of a habit's target or schedule
+  id            String      @id @default(uuid())
+  habitId       String
+  field         TargetField
+  fromValue     Int
+  toValue       Int
+  effectiveFrom DateTime    @db.Date            // the user-local day the edit was made
+  createdAt     DateTime    @default(now())
 
-  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  changes   TargetChange[]
-
-  @@unique([userId, weekStart])
-}
-
-model TargetChange {
-  id             String           @id @default(uuid())
-  habitId        String
-  weeklyReviewId String?                       // null for MANUAL changes
-  kind           TargetChangeKind
-  field          TargetField
-  fromValue      Int
-  toValue        Int
-  effectiveFrom  DateTime         @db.Date
-  reason         Json?                         // { rule, rates: { current, previous } }
-  undoDeadline   DateTime?
-  undoneAt       DateTime?
-  createdAt      DateTime         @default(now())
-
-  habit          Habit            @relation(fields: [habitId], references: [id], onDelete: Cascade)
-  review         WeeklyReview?    @relation(fields: [weeklyReviewId], references: [id], onDelete: SetNull)
+  habit         Habit       @relation(fields: [habitId], references: [id], onDelete: Cascade)
 
   @@index([habitId, effectiveFrom])
 }
@@ -528,29 +419,7 @@ Cross-field rules are enforced by the zod schemas and the service layer:
 - `TIMES_PER_WEEK` ⇒ `timesPerWeek` is set
 - `DAILY` ⇒ `intervalDays` is set (1–30); other schedules ⇒ `intervalDays` is null
 
-### 5.3 `WeeklyReview.summary` shape
-
-```ts
-type WeeklyReviewSummary = {
-  weekStart: string;              // "2026-11-09"
-  overallRate: number | null;     // average of eligible habits
-  habits: Array<{
-    habitId: string;
-    name: string;
-    coreId: string;
-    rate: number | null;          // null if not eligible
-    previousRate: number | null;
-    decision: 'LEVEL_UP' | 'DELOAD' | 'HOLD';
-    reason: 'NOT_ELIGIBLE' | 'NOT_ADAPTIVE' | 'INACTIVE_WEEK' | 'COOLDOWN'
-          | 'AT_MAX' | 'AT_MIN' | 'CONSISTENT' | 'STRUGGLING' | 'STEADY';
-    targetChangeId?: string;
-  }>;
-};
-```
-
-The summary is a snapshot: it keeps habit names as they were, so renames don't rewrite history.
-
-### 5.4 Date column convention
+### 5.3 Date column convention
 
 Instants are `DateTime @db.Timestamptz(3)`. `@db.Date` columns hold a **user-local calendar date**, not an instant. The API always sends and receives them as `"YYYY-MM-DD"` strings. Prisma returns them as `Date` objects at UTC midnight, so conversion happens in exactly one place, the shared helpers `toDateString()` and `fromDateString()`. Never call `new Date()` on these values in business logic.
 
@@ -565,8 +434,8 @@ Instants are `DateTime @db.Timestamptz(3)`. `@db.Date` columns hold a **user-loc
 - **`@CurrentUser()` decorator:** returns `{ id, username, timezone }`, loaded by `SessionGuard` together with the session in one query, so the timezone is always current.
 - **Ownership:** every service method takes `userId` and scopes every query with `where: { userId }` (or via the parent's `userId`). A record owned by another user returns **404**, never 403, so ids can't be probed. A malformed id is a 404 too.
 - **Validation:** `ZodValidationPipe` with schemas imported from `@notch/shared`.
-- **Errors:** a global exception filter returns `{ statusCode, code, message, details? }`. `code` is a stable string the client can switch on, for example `CORE_NOT_FOUND`, `HABIT_NOT_FOUND`, `CORE_ARCHIVED`, `UNDO_NOT_ALLOWED`, `BACKFILL_OUT_OF_RANGE`, `CORE_NOT_EMPTY`, `USERNAME_TAKEN`, `INVALID_CREDENTIALS`, `INVALID_INVITE_CODE`, `REGISTRATION_CLOSED`, `UNAUTHENTICATED`, `CSRF_INVALID`.
-- **Transactions:** any operation touching more than one table uses `prisma.$transaction`. This includes: core archive plus its habits, log write plus longest-streak update, review creation plus target changes, and undo.
+- **Errors:** a global exception filter returns `{ statusCode, code, message, details? }`. `code` is a stable string the client can switch on, for example `CORE_NOT_FOUND`, `HABIT_NOT_FOUND`, `CORE_ARCHIVED`, `BACKFILL_OUT_OF_RANGE`, `CORE_NOT_EMPTY`, `USERNAME_TAKEN`, `INVALID_CREDENTIALS`, `INVALID_INVITE_CODE`, `REGISTRATION_CLOSED`, `UNAUTHENTICATED`, `CSRF_INVALID`.
+- **Transactions:** any operation touching more than one table uses `prisma.$transaction`. This includes: core archive plus its habits, log write plus longest-streak update, and a habit edit plus its target change.
 - **Config:** env validated at boot by a zod schema. The app refuses to start if a value is missing.
 
 ### 6.2 Modules and responsibilities
@@ -576,10 +445,9 @@ Instants are `DateTime @db.Timestamptz(3)`. `@db.Date` columns hold a **user-loc
 | `auth` | CSRF token, invite-only register, login, logout, log out everywhere, `SessionGuard`, `CsrfGuard`, expired-session cleanup |
 | `users` | profile, timezone, password change, account deletion, onboarding flag |
 | `cores` | CRUD, reorder, archive/unarchive with cascade |
-| `habits` | CRUD, reorder, archive, manual target edits (writes `MANUAL` TargetChange) |
+| `habits` | CRUD, reorder, archive, target and schedule edits (each writes a TargetChange) |
 | `logs` | upsert, increment, delete, backfill rules, longest-streak recompute |
 | `today` | aggregated read model for the Today screen |
-| `progression` | `ProgressionService` (pure decisions via shared logic), `WeeklyReviewService` (persisting reviews, `ensureDue`), undo |
 | `stats` | overview and per-habit statistics |
 
 ### 6.3 REST API
@@ -626,10 +494,9 @@ A wrong `currentPassword` or `password` returns **403** `INVALID_CREDENTIALS`, n
 | Method | Path | Body | Notes |
 |---|---|---|---|
 | GET | `/habits?coreId=&includeArchived=` | — | |
-| GET | `/habits/:id` | — | habit with current streak, recent target changes, and `adaptiveApplicable` |
-| POST | `/habits` | `CreateHabitDto` | sets `initial*` fields and a default `minTarget` (half the initial value); `startDate = today (local)` unless given. `409 CORE_ARCHIVED` |
-| PATCH | `/habits/:id` | `UpdateHabitDto` | changing `targetValue`, `timesPerWeek`, `daysOfWeek` or `intervalDays` writes a `MANUAL` TargetChange effective from the local today (several edits on one day fold into one change). `type`, `scheduleType` and `startDate` can't change (400). The merged habit is re-validated |
-| GET | `/habits/:id/target-history` | — | every change, oldest first |
+| GET | `/habits/:id` | — | habit with current streak |
+| POST | `/habits` | `CreateHabitDto` | `startDate = today (local)` unless given. `409 CORE_ARCHIVED` |
+| PATCH | `/habits/:id` | `UpdateHabitDto` | changing `targetValue`, `timesPerWeek`, `daysOfWeek` or `intervalDays` writes a TargetChange effective from the local today (several edits on one day fold into one change, removed if the value goes back). `type`, `scheduleType` and `startDate` can't change (400). The merged habit is re-validated |
 | PUT | `/habits/order` | `{ ids: string[] }` | |
 | POST | `/habits/:id/archive` / `/unarchive` | — | |
 | DELETE | `/habits/:id` | — | |
@@ -648,11 +515,6 @@ A wrong `currentPassword` or `password` returns **403** `INVALID_CREDENTIALS`, n
   timesPerWeek?: number;
   intervalDays?: number;              // DAILY only, 1–30; defaults to 1
   timeOfDay?: 'MORNING' | 'AFTERNOON' | 'EVENING' | 'ANYTIME';
-  adaptiveEnabled?: boolean;          // defaults to false (Levels off)
-  stepType?: 'PERCENT' | 'ABSOLUTE';
-  stepValue?: number;
-  minTarget?: number | null;
-  maxTarget?: number | null;
   startDate?: string;                 // "YYYY-MM-DD", at most 6 days back
 }
 ```
@@ -671,10 +533,9 @@ A wrong `currentPassword` or `password` returns **403** `INVALID_CREDENTIALS`, n
 Every log write runs these steps in order:
 
 1. Lock the habit row (`SELECT … FOR UPDATE`), so writes to one habit run one at a time. Validate that the date is within `[today − 6, today]` in the user's timezone and on or after `startDate`. Otherwise return `BACKFILL_OUT_OF_RANGE`.
-2. Call `WeeklyReviewService.ensureDue(userId)`, so that a new week's review always runs **before** the first log of that week. This keeps `targetSnapshot` correct.
-3. Upsert the log. `targetSnapshot` is set only on create, from the habit's target **effective on that date**, which may be an older target when backfilling across a change.
-4. Recompute `longestStreak` for the habit in the same transaction.
-5. Return `{ log | null, habitProgress, currentStreak, longestStreak }` so the client can reconcile its optimistic update. Streaks are as of the local today.
+2. Upsert the log. `targetSnapshot` is set only on create, from the habit's target **effective on that date**, which may be an older target when backfilling across a change.
+3. Recompute `longestStreak` for the habit in the same transaction.
+4. Return `{ log | null, habitProgress, currentStreak, longestStreak }` so the client can reconcile its optimistic update. Streaks are as of the local today.
 
 #### Today
 
@@ -688,8 +549,6 @@ Response:
 {
   date: string;
   dayProgress: number | null;        // avg progress of DAILY/SPECIFIC_DAYS habits due on `date`; null if none
-  pendingReview: { id: string; weekStart: string } | null;   // unseen review banner
-  welcomeBack: boolean;              // last review was inactive
   groups: Array<{                    // DAILY/SPECIFIC_DAYS habits due on `date`; empty groups left out
     timeOfDay: 'MORNING' | 'AFTERNOON' | 'EVENING' | 'ANYTIME';
     habits: TodayHabit[];
@@ -706,27 +565,10 @@ type TodayHabit = {
   progress: number;                  // 0..1
   currentStreak: number;
   week?: { hits: number; quota: number };            // TIMES_PER_WEEK only
-  change?: {                                         // target changed this week
-    id: string; kind: 'LEVEL_UP' | 'DELOAD';
-    field: 'TARGET_VALUE' | 'TIMES_PER_WEEK';
-    fromValue: number; toValue: number; canUndo: boolean;
-    undoBlockedReason: UndoBlockReason | null;       // why not, when canUndo is false
-  };
 };
 ```
 
 Everything is computed **as of `date`** (streaks and the week's hits), so browsing back shows each day as it was. The service loads the active habits that had started by `date` (with their core), their full log history up to `date`, and all their target changes, in **three queries**. It then computes everything in memory with the shared functions. There are no per-habit queries. At personal scale a full history is a few thousand rows per year; add a window only if profiling shows a need.
-
-#### Reviews and target changes
-
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/reviews?limit=&cursor=` | newest first; `limit` 1–52 (default 10), `cursor` = the `nextCursor` of the previous page. Returns `{ items, nextCursor }` |
-| GET | `/reviews/latest` | runs `ensureDue` first; returns `{ review }`: the latest review with its changes and their `canUndo` and `undoBlockedReason`, or `null` before the first one |
-| GET | `/reviews/:weekStart` | `404 REVIEW_NOT_FOUND` |
-| POST | `/reviews/:id/seen` | sets `seenAt` (once); returns the review |
-| POST | `/target-changes/:id/undo` | returns `{ change, habit }`. `409 UNDO_NOT_ALLOWED` with `details.reason`: `NOT_AUTOMATIC`, `ALREADY_UNDONE`, `EXPIRED`, `ALREADY_LOGGED` or `CHANGED_SINCE`; `404 TARGET_CHANGE_NOT_FOUND` |
-| GET | `/habits/:id/target-history` | all changes, for the chart |
 
 #### Stats
 
@@ -735,24 +577,23 @@ Everything is computed **as of `date`** (streaks and the week's hits), so browsi
 | GET | `/stats/overview?range=7d\|30d\|90d\|365d` | see below; `range` defaults to `30d` |
 | GET | `/stats/habits/:id?range=` | see below; archived habits included |
 
-**Rules** (the same as streaks and reviews):
+**Rules** (the same as streaks):
 
 - A range `Nd` is the N days ending today in the user's timezone, today included. A habit counts from its `startDate`, up to its archive date if archived: archived habits keep their history, deleted ones are gone.
 - **Daily / specific days:** hits on due days ÷ due days, each day judged by the schedule it had then. A habit's last day (today, or its archive date) counts only once it's a hit.
 - **Times per week:** every week the range touches counts as a whole week (the range is rounded out to Monday–Sunday), each `min(hit days, quota) ÷ quota`. The current week counts only once its quota is met.
 - Bonus logs (on days the habit wasn't due) are shown but never counted.
-- **Overall and per-core rates** are the average of the habits' rates (each habit counts equally, like the review's `overallRate`); habits with nothing due in the range are skipped.
+- **Overall and per-core rates** are the average of the habits' rates (each habit counts equally); habits with nothing due in the range are skipped.
 
-Overview response: `{ range, from, to, overallRate, daily: [{ date, rate }], cores: [{ coreId, name, color, icon, rate }], topStreaks: [{ habitId, name, currentStreak }], changes: { levelUps, deloads } }`.
+Overview response: `{ range, from, to, overallRate, daily: [{ date, rate }], cores: [{ coreId, name, color, icon, rate }], topStreaks: [{ habitId, name, currentStreak }] }`.
 
 - `daily` covers daily and specific-day habits only (times-per-week habits have no daily obligation); `rate` is `null` on days with nothing due.
 - `cores` lists every core with a habit in the range, archived cores included, in core order.
 - `topStreaks` are the 5 best current streaks above 0 among active habits.
-- `changes` counts level-ups and deloads that took effect in the range and weren't undone.
 
-Per-habit response: `{ habitId, range, from, to, rate, hits, occurrences, currentStreak, longestStreak, totalValue, heatmap, field, targetSeries }`. `from`/`to` are the habit's window inside the range. `totalValue` sums everything logged (total minutes or pages), bonus logs included. `heatmap` is `[{ date, value, target, hit, scheduled }]` for every day of the window. `targetSeries` is step points `[{ date, target }]` for the progressing `field` (`TARGET_VALUE`, or `TIMES_PER_WEEK` for a weekly toggle): the value at the window start, then each change inside the window.
+Per-habit response: `{ habitId, range, from, to, rate, hits, occurrences, currentStreak, longestStreak, totalValue, heatmap }`. `from`/`to` are the habit's window inside the range. `totalValue` sums everything logged (total minutes or pages), bonus logs included. `heatmap` is `[{ date, value, target, hit, scheduled }]` for every day of the window, each day's `target` read from the change history.
 
-For the MVP, stats are computed on request from the full history, in three queries (habits, logs, target changes). With an index on `(userId, date)`, a year of data for ~20 habits is about 7k rows, which is fast. Add caching only if profiling shows a need. Stats are read-only: they don't trigger a weekly review.
+For the MVP, stats are computed on request from the full history, in three queries (habits, logs, target changes). With an index on `(userId, date)`, a year of data for ~20 habits is about 7k rows, which is fast. Add caching only if profiling shows a need.
 
 ### 6.4 Authentication
 
@@ -812,85 +653,6 @@ Browser (SPA)                         NestJS (same origin)                    Po
 
 **Authorization** is unchanged: there are no roles, every query is scoped by `userId`, and another user's record returns 404.
 
-### 6.5 Progression implementation
-
-The decision logic is **pure** and lives in `packages/shared/src/progression/`, so it can be unit-tested exhaustively and reused for client previews. The API's `ProgressionService` only loads data and persists results.
-
-```ts
-// packages/shared/src/progression/decide.ts
-export function decideForHabit(input: {
-  habit: HabitForProgression;          // type, schedule, current target, step, bounds, adaptiveEnabled
-  week: WeekWindow;                    // W
-  prevWeek: WeekWindow;                // W-1
-  logsW: LogLite[];
-  logsPrev: LogLite[];
-  changes: TargetChangeLite[];         // non-undone + undone, for eligibility & cooldown
-  inactiveWeek: boolean;
-  config: ProgressionConfig;
-}): Decision;                          // { decision, reason, rate, previousRate, toValue? }
-```
-
-Steps inside `decideForHabit`:
-
-1. If adaptive is not applicable (a toggle habit not on `TIMES_PER_WEEK`) or `adaptiveEnabled = false`, return `HOLD / NOT_ADAPTIVE`. The rate is still computed for the summary.
-2. If `inactiveWeek`, return `HOLD / INACTIVE_WEEK`.
-3. If W is not eligible, return `HOLD / NOT_ELIGIBLE`.
-4. Compute `rate(W)`. If it is below `deloadBelow`:
-   1. If the habit is under cooldown for `DELOAD`, return `HOLD / COOLDOWN`.
-   2. Compute the deload value. If it can't go lower, return `HOLD / AT_MIN`. Otherwise return `DELOAD / STRUGGLING`.
-5. If `rate(W) >= levelUpAtOrAbove`, W-1 is eligible at the same target, and `rate(W-1) >= levelUpAtOrAbove`:
-   1. If the habit is under cooldown for `LEVEL_UP`, return `HOLD / COOLDOWN`.
-   2. Compute the level-up value. If it is at max, return `HOLD / AT_MAX`. Otherwise return `LEVEL_UP / CONSISTENT`.
-6. Otherwise return `HOLD / STEADY`.
-
-```ts
-export const PROGRESSION_CONFIG = {
-  levelUpAtOrAbove: 0.85,
-  consecutiveWeeksForLevelUp: 2,
-  deloadBelow: 0.5,
-  defaultStepPercent: 10,
-  minIncrement: { COUNT: 1, DURATION: 60, FREQUENCY: 1 },
-  defaultMinTargetRatio: 0.5,
-  undoWindowDays: 7,
-  backfillDays: 6,
-} as const;
-```
-
-`WeeklyReviewService.runForUser(userId, weekStart)` does the following inside one transaction:
-
-1. Insert the `WeeklyReview` row. The unique `(userId, weekStart)` makes this idempotent: on a unique violation, return the existing review.
-2. Load the active habits that existed during W, the logs for W and W-1, and the target changes.
-3. Determine `inactiveWeek` (zero logs across all habits in W).
-4. Run `decideForHabit` for each habit.
-5. For each `LEVEL_UP` or `DELOAD`, update the habit field and insert a `TargetChange` with `effectiveFrom = weekStart + 7`, `undoDeadline = effectiveFrom + 7 days` (local midnight in the user's timezone, i.e. the end of the week the change applies to), and the reason JSON. The deadline doesn't depend on when the review happened to run, so it never overlaps the next review.
-6. Write the `summary`.
-
-**Undo** (`POST /target-changes/:id/undo`), also in one transaction:
-
-1. Lock the habit row. Check that `kind ∈ {LEVEL_UP, DELOAD}` (`NOT_AUTOMATIC`) and that `undoneAt` is null (`ALREADY_UNDONE`).
-2. Check that `now < undoDeadline` (`EXPIRED`).
-3. Check that no `HabitLog` exists for the habit with `date >= effectiveFrom` (`ALREADY_LOGGED`).
-4. Check that the habit's current value equals `toValue`, so there was no manual edit since (`CHANGED_SINCE`).
-5. Set the habit field back to `fromValue` and set `undoneAt = now`.
-
-Steps 1–4 are one pure shared function, `undoBlockReason()`, which also computes `canUndo` and `undoBlockedReason` for Today and the reviews.
-
-The cooldown is derived at decision time from `changes` (an undone change whose review was the previous one). No extra column is needed.
-
-### 6.6 Weekly review creation
-
-Reviews are created **lazily**. There is no background job.
-
-- `ensureDue(userId)` checks whether a review exists for the last completed week in the user's timezone, and runs `runForUser` if not.
-- It is called from `GET /today`, `GET /reviews/latest`, before any log write and before a habit edit (`PATCH /habits/:id`), always before the caller's own transaction. The user can't see a review, log at a new target or change last week's values without passing through one of these, so the result is the same as running it at Monday 00:00. This also covers downtime, timezone changes and deployments.
-- `runForUser` locks the user's habit rows (`SELECT … FOR UPDATE`, serialising with log writes and edits), inserts the review row first to claim the week, then decides, applies and writes the summary.
-- The check is a single indexed lookup on `(userId, weekStart)`.
-- Concurrent calls (two tabs, or a page load plus a log write) are made safe by the unique `(userId, weekStart)` constraint. The losing call catches the unique-violation error **outside** its aborted transaction and reads the review that won.
-
-A review is **not** created for a week in which no active habit existed for the whole week (`startDate <= weekStart`): a new user's first week, or a user without habits. Archived habits are never reviewed. After several weeks away, only the most recent week is reviewed.
-
-A scheduled job is only needed once something has to happen without the user opening the app, such as notifications. See [section 15](#15-out-of-scope-and-future-work).
-
 ---
 
 ## 7. Frontend (Vite + React)
@@ -907,14 +669,12 @@ A scheduled job is only needed once something has to happen without the user ope
 | `/cores` | Cores and their habits | auth + onboarded |
 | `/habits/:habitId` | Habit detail and stats | auth + onboarded |
 | `/habits/:habitId/edit` | Edit habit (the only habit form page; new habits are created in a dialog) | auth + onboarded |
-| `/review` | Latest weekly review | auth + onboarded |
-| `/review/:weekStart` | Past review | auth + onboarded |
 | `/stats` | Stats overview | auth + onboarded |
 | `/settings` | Profile, timezone, password, archived items, delete account | auth + onboarded |
 
 **Layout:**
 
-- **Desktop:** a left sidebar with Today, Cores, Stats, Review and Settings, plus a main content area.
+- **Desktop:** a left sidebar with Today, Cores, Stats and Settings, plus a main content area.
 - **Narrow screens:** a bottom tab bar. It's a web app, but people will open it on phones.
 - **`RequireAuth`:** while auth is `loading` it renders nothing, so the login screen doesn't flash. When `anonymous` it redirects to `/login` with `state.from`, and after logging in the user returns to the page they asked for. The guest-only guard on `/login` and `/register` does that redirect as soon as `['me']` holds a user, and the link between the two pages carries `state.from` along.
 - **`RequireOnboarded`:** redirects to `/onboarding` while `onboardedAt` is null.
@@ -933,7 +693,7 @@ A scheduled job is only needed once something has to happen without the user ope
   - `login` and `register` put the returned user straight into the `['me']` cache, so no extra `/auth/me` call is needed.
   - `logout` calls the endpoint (a failure still logs this browser out), then clears `['me']` **and every other cached query**, so the next user never sees the previous user's data. After a logout the login page has no `from`, so the next login (maybe someone else's) lands on Today.
   - A 401 on any request while authenticated means the session expired: clear the cache, set `['me']` to `null`, and show a "Your session ended. Log in again." toast.
-- **Query keys** are defined centrally in `lib/query-keys.ts`, e.g. `['me']`, `['today', date]`, `['habits', filters]`, `['habit', id]`, `['cores']`, `['reviews', 'latest']`, `['stats', 'overview', range]`, `['stats', 'habit', id, range]`.
+- **Query keys** are defined centrally in `lib/query-keys.ts`, e.g. `['me']`, `['today', date]`, `['habits', filters]`, `['habit', id]`, `['cores']`, `['stats', 'overview', range]`, `['stats', 'habit', id, range]`.
 - **Invalidation map** (after a mutation succeeds):
 
 | Mutation | Invalidate |
@@ -941,7 +701,6 @@ A scheduled job is only needed once something has to happen without the user ope
 | log write | `today` (every cached day: streaks and the week's hits run across days), `habit/:id`, `stats` |
 | habit create/edit/archive/delete | `habits`, `today`, `cores` |
 | core CRUD/order | `cores`, `today` |
-| undo | `today`, `reviews`, `habit/:id` |
 
 ### 7.3 Optimistic logging
 
@@ -966,11 +725,10 @@ Logging must feel instant, and stay correct:
 
 #### Onboarding (`/onboarding`)
 
-Three steps with a progress indicator. State is held locally and submitted at the end. Each step is skippable except step 1.
+Two steps with a progress indicator. State is held locally and submitted at the end. Step 1 is required; adding habits in step 2 is optional.
 
 1. **Your cores:** preset chips (Health, Career, Mind, Relationships, Finance, Learning) plus "Add your own". At least one is required. Each core can have its color and icon edited.
-2. **First habits:** suggested templates per selected core (e.g. Health: "Walk 20 min", "Drink 8 glasses"; Mind: "Meditate 5 min"). Users can also create a habit from scratch with a compact version of the habit form. The UI gently recommends 2–3 habits and soft-warns above 5 ("Starting small makes it stick. You can add more anytime.").
-3. **How it works:** one screen explaining Levels in plain words, as something you can switch on per habit: "With Levels on, a habit's target follows how your weeks go. They start off, and you choose which habits get them." Then four points: switch Levels on from a habit's edit page; two strong weeks in a row move the target up a step; a rough week eases it off; every change shows on Today, with an Undo.
+2. **First habits:** suggested templates per selected core (e.g. Health: "Walk 20 min", "Drink 8 glasses"; Mind: "Meditate 5 min"). Users can also create a habit from scratch with a compact version of the habit form. The UI gently recommends 2–3 habits and soft-warns above 5 ("Starting small makes it stick. You can add more anytime."). The step's button is "Start" ("Skip for now" with no habits), and it submits everything.
 
 **Submit:** `POST /cores/batch`, then the habits, then `POST /me/onboarding/complete`, then navigate to `/today`. If a step fails, the user stays on it and the data already created is reused on retry. Track created ids in state so nothing is duplicated. The draft and those ids are kept in sessionStorage (per user), so a reload mid-way resumes too. An account that already has cores can skip onboarding ("I'm already set up").
 
@@ -980,14 +738,12 @@ Three steps with a progress indicator. State is held locally and submitted at th
   - The date, with ‹ › arrows to navigate back up to 6 days. Past dates show a "Past day" pill and a "Back to today" button.
   - A circular **day progress** ring showing `dayProgress`.
   - A one-line message based on progress (see section 14).
-- **Review banner** (when `pendingReview`): "Your week is in. 2 targets went up, 1 eased off. See review →".
-- **Welcome back banner** (when `welcomeBack`): "You were away last week. Nothing changed. Pick up where you left off." It links to the review too.
 - **Time-of-day groups** (Morning, Afternoon, Evening, Anytime): empty groups are hidden, and habits are ordered by `sortOrder`.
 - **Habit card**, depending on type:
   - **Toggle:** a large circular check button. Tapping toggles it.
   - **Count:** `− value / target unit +`, where tapping the value opens a number input, plus a progress bar.
   - **Duration:** `value / target` in minutes, a ▶ start / ■ stop button, a "+ add time" button (opens a minutes input), and a progress bar.
-  - **Always shown:** a core color stripe, the 🔥 streak count, and the target-change badge when `change` is present ("↑ 10 → 12 min", "↓ 4× → 3× a week"). Clicking the badge opens a popover with the reason sentence, "Target moved from 60 to 55 min." (plus "This isn't a step back." for a deload), and an Undo button if `canUndo`, or else why not (`UNDO_BLOCK_REASON_TEXT[undoBlockedReason]`). Undo's toast: "Back to 60 min. We'll check again next week."
+  - **Always shown:** a core color stripe and the 🔥 streak count.
   - **Kebab menu:** Edit, View stats, Archive.
 - **"This week" section** for `TIMES_PER_WEEK` habits: shows "2 / 3 this week" dots. Habits whose quota is met collapse into a "Done for the week ✓" row but can still be logged.
 - **Empty state:** "Nothing scheduled today. Enjoy it, or add a habit." Adding a habit opens the habit dialog.
@@ -1017,15 +773,9 @@ Both have the same sections:
    - Toggle: hidden.
 4. **Repeat:** a segmented control for **Daily | Weekly | Times a week** (`DAILY`, `SPECIFIC_DAYS`, `TIMES_PER_WEEK`). Daily shows an "Every N days" stepper (1–30, 1 by default), Weekly the weekday chips, and Times a week its stepper (1–7).
 5. **Time of day:** Morning / Afternoon / Evening / Anytime.
-6. **Levels (adaptive difficulty):**
-   - A switch, off by default for a new habit. The settings below only matter once it's on.
-   - Step: "+10%" (default) or a custom absolute value.
-   - Min and max target (advanced, collapsed by default).
-   - A preview line computed with shared logic: "If you're consistent: 10 → 11 → 12 → 13 min over the next 6 weeks."
-   - For toggle habits on daily or specific days, the section shows: "Levels work on how often you do a yes/no habit. Switch the schedule to 'Times a week' to use them."
-7. **Start date** (optional): today by default, from 6 days back (so recent days can be logged) to a year ahead.
+6. **Start date** (optional): today by default, from 6 days back (so recent days can be logged) to a year ahead.
 
-When editing the target of an existing habit, a note says: "This counts as a manual change. Levels will wait for two full weeks at the new target before adjusting."
+When editing the interval of an existing daily habit, a note says: "The new rhythm starts today. Past days keep the old one."
 
 Validation uses the shared zod schema on the converted payload, so the same errors appear client-side and server-side; the cross-field rules are checked even while a plain field is invalid. An edit sends only the fields that changed.
 
@@ -1034,25 +784,14 @@ Validation uses the shared zod schema on the converted payload, so the same erro
 - Header: name, core, current target, schedule, current and longest streak.
 - Range selector: 30d / 90d / 365d, kept in the URL (`?range=90d`).
 - **Heatmap:** calendar grid with columns per week. Cell intensity shows progress, unscheduled days are hollow, and bonus logs get a dot. Hovering shows the date and value.
-- **Target over time:** a Recharts step-line chart. ↑ / ↓ markers show level-ups and deloads, and undone changes appear as faded markers.
-- **Totals:** completion rate (hits of due days, or of sessions for a weekly habit), total minutes/units, number of level-ups that weren't undone.
+- **Totals:** completion rate (hits of due days, or of sessions for a weekly habit), total minutes/units.
 - **Log history:** a list of the last 14 days with inline editing within the backfill window (never before the start date; read-only for an archived habit).
 - Each chart has a Chart | Table switch, so its numbers are readable without seeing it.
-
-#### Weekly review (`/review`, `/review/:weekStart`)
-
-- Title "Week of Nov 9 – 15" and the overall rate.
-- **Levelled up:** each change with "Morning run: 3× → 4× per week. 6 of 6 last week, 6 of 6 the week before." and an **Undo** button while allowed.
-- **Eased off:** the same format, with a supportive sentence.
-- **Holding steady:** a collapsed list with a short reason per habit (e.g. "Needs one more strong week", "Not enough data yet", "At your max").
-- An inactive-week variant: "You were away last week. Nothing changed. Pick up where you left off."
-- A list of previous reviews.
-- Opening the page calls `POST /reviews/:id/seen`.
 
 #### Stats (`/stats`)
 
 - Range tabs: 7d / 30d / 90d / 365d, kept in the URL (`?range=`).
-- **KPI row:** overall completion rate (the average of the habits' rates), best current streak, and level-ups vs deloads. Unfinished days and weeks don't count until they're done, so the rate doesn't dip every morning.
+- **KPI row:** overall completion rate (the average of the habits' rates), and best current streak. Unfinished days and weeks don't count until they're done, so the rate doesn't dip every morning.
 - **Completion over time:** a line chart of the daily rate.
 - **By core:** horizontal bars per core.
 - **Streak leaderboard:** your top 5 habits.
@@ -1070,7 +809,7 @@ Sections:
 
 ### 7.6 Shared UI components
 
-`HabitCard` (with `ToggleControl`, `CounterControl`, `DurationControl`), `AddHabitDialog`, `ProgressRing`, `ProgressBar`, `StreakBadge`, `TargetChangeBadge` (+ popover), `CoreChip`, `CorePicker`, `IconPicker`, `ColorPicker`, `WeekdayPicker`, `DurationInput`, `SortableList`, `ConfirmDialog`, `EmptyState`, `Heatmap`, `TargetHistoryChart`, `PageHeader`, `DateNavigator`.
+`HabitCard` (with `ToggleControl`, `CounterControl`, `DurationControl`), `AddHabitDialog`, `ProgressRing`, `ProgressBar`, `StreakBadge`, `CoreChip`, `CorePicker`, `IconPicker`, `ColorPicker`, `WeekdayPicker`, `DurationInput`, `SortableList`, `ConfirmDialog`, `EmptyState`, `Heatmap`, `PageHeader`, `DateNavigator`.
 
 **Design language.** A light grey page with borderless white cards (`rounded-3xl`) on it; grey fills (inputs, selects, icon tiles) inside the cards; pill-shaped buttons (`surface` white on the page, `default` black, `secondary` grey inside cards). Section titles sit on the page above their card (`Section`); dashboard cards carry a small muted label instead (`Panel`). Lists use the shadcn `Item` rows: an icon in a grey rounded tile, a title and a muted line, a value or chevron on the right, separators inset past the tile. Everything is monochrome (black progress bars, chart bars and rings); a core's color appears only where it identifies the core: its icon tile, the heatmap and the pickers. Navigation is a top bar (the sections as a pill group, then Settings and the account in one pill), with a floating pill tab bar on phones; detail pages get a "← Back" pill. Dark mode is the same design on a near-black page.
 
@@ -1092,7 +831,7 @@ Sections:
 packages/shared/src/
 ├── index.ts
 ├── enums.ts                  # HabitType, ScheduleType, TimeOfDay, ... (string unions + arrays)
-├── constants.ts              # PROGRESSION_CONFIG, CORE_PRESETS, COLOR_PALETTE, HABIT_TEMPLATES
+├── constants.ts              # LIMITS (timesPerWeek: 7, backfillDays: 6, ...), CORE_PRESETS, COLOR_PALETTE, HABIT_TEMPLATES
 ├── schemas/                  # zod: auth, user, core, habit, log, query params
 ├── types/                    # API response types (TodayResponse, StatsOverview, ...)
 ├── dates/
@@ -1100,17 +839,12 @@ packages/shared/src/
 │   ├── today.ts              # todayIn(tz), nowIn(tz)
 │   └── week.ts               # weekStartOf(date), weekRange, isoWeekday
 ├── schedule/
-│   └── is-scheduled.ts       # isScheduledOn(schedule, date)
-├── progress/
-│   ├── progress.ts           # computeProgress(value, target), isHit(log)
-│   ├── weekly-rate.ts        # weeklyRate(habit, logs, week)
-│   └── streaks.ts            # currentStreak(...), longestStreak(...)
-└── progression/
-    ├── step.ts               # nextLevelUp(), nextDeload(), clamp
-    ├── eligibility.ts        # isEligibleWeek(), targetOn(date, changes)
-    ├── decide.ts             # decideForHabit()
-    ├── preview.ts            # projectLevels(habit, weeks) → used by the habit form
-    └── reasons.ts            # reason code → human sentence (used by web)
+│   ├── is-scheduled.ts       # isScheduledOn(schedule, date)
+│   └── history.ts            # targetOn(date, changes), scheduleOn(date, changes)
+└── progress/
+    ├── progress.ts           # computeProgress(value, target), isHit(log)
+    ├── weekly-rate.ts        # weeklyRate(habit, logs, week)
+    └── streaks.ts            # currentStreak(...), longestStreak(...)
 ```
 
 **Rule:** no Prisma, Nest, or React imports in this package. Only `zod` and `luxon`.
@@ -1123,13 +857,12 @@ Getting this wrong causes the subtlest bugs, so the rules are strict:
 
 1. **Weeks are ISO weeks:** Monday to Sunday. There is no user setting for this in the MVP.
 2. **"Today" is always computed from `user.timezone` on the server.** The client sends dates explicitly (`?date=`), and the server validates them against its own computation of today.
-3. **Local calendar dates** (`HabitLog.date`, `startDate`, `weekStart`, `effectiveFrom`) are `@db.Date` columns and `"YYYY-MM-DD"` strings in the API. **Instants** (`createdAt`, `undoDeadline`, `undoneAt`, `archivedAt`) are `timestamptz` and ISO strings.
-4. **All date math uses luxon with an explicit zone**, through the shared helpers. A lint rule (`no-restricted-syntax`) forbids `new Date()` and `Date.now()` in `packages/shared/src/{progress,progression,schedule}`. Callers pass `now` in, which also makes the functions testable.
+3. **Local calendar dates** (`HabitLog.date`, `startDate`, `effectiveFrom`) are `@db.Date` columns and `"YYYY-MM-DD"` strings in the API. **Instants** (`createdAt`, `archivedAt`) are `timestamptz` and ISO strings.
+4. **All date math uses luxon with an explicit zone**, through the shared helpers. A lint rule (`no-restricted-syntax`) forbids `new Date()` and `Date.now()` in `packages/shared/src/{progress,schedule}`. Callers pass `now` in, which also makes the functions testable.
 5. **Timezone change:**
    - The new timezone applies from the next request.
    - Existing logs keep their dates.
    - If the change makes "today" jump backward or forward a day, the backfill window absorbs it.
-   - The next review is created by `ensureDue` based on the new timezone. The unique constraint prevents a second review for the same week.
 6. **DST:** luxon handles it. Tests cover a week containing a DST switch (e.g. `Europe/Berlin` in late October).
 
 ---
@@ -1153,36 +886,28 @@ Getting this wrong causes the subtlest bugs, so the rules are strict:
 
 | Layer | Tool | What |
 |---|---|---|
-| Shared domain logic | Vitest | **Highest priority.** Table-driven tests for schedules, weekly rate, streaks, eligibility, every decision branch, step math, rounding, bounds, cooldown, inactive week, DST weeks, and backfill across a target change |
+| Shared domain logic | Vitest | **Highest priority.** Table-driven tests for schedules, schedule and target history (`scheduleOn`, `targetOn`), weekly rate, streaks, DST weeks, and backfill across a target change |
 | API services | Vitest | Services with a real test database (Testcontainers) rather than mocked Prisma |
-| API e2e | Vitest + Supertest | Auth flow (invite code, max users, same 401 for unknown user and wrong password, session expiry, logout and logout-all, CSRF rejected without or with a stale token), ownership isolation, log write → streak update, review creation idempotency, undo rules, `ensureDue` before log writes |
-| Web components | Vitest + RTL | `HabitCard` variants, optimistic update rollback, `TargetChangeBadge`, habit form validation and type/schedule switching |
+| API e2e | Vitest + Supertest | Auth flow (invite code, max users, same 401 for unknown user and wrong password, session expiry, logout and logout-all, CSRF rejected without or with a stale token), ownership isolation, log write → streak update, habit edits → target changes (same-day folding) |
+| Web components | Vitest + RTL | `HabitCard` variants, optimistic update rollback, habit form validation and type/schedule switching |
 | Web e2e | Playwright | Golden paths (below) against the real API and database |
 
-**Must-have progression test cases** (in `decide.spec.ts`), all with a fixed injected `now`:
+**Must-have domain test cases** (in the shared package), all with a fixed injected `now`:
 
-1. New habit, first partial week → HOLD / NOT_ELIGIBLE.
-2. Two full weeks at ≥ 85% → LEVEL_UP, with the value computed from the step and correct minute rounding.
-3. One week ≥ 85%, the previous week 80% → HOLD / STEADY.
-4. Week < 50% after a level-up → DELOAD back to that level-up's `fromValue`.
-5. Week < 50% with no prior level-up → DELOAD by one step, clamped to min.
-6. At min and struggling → HOLD / AT_MIN. At max and consistent → HOLD / AT_MAX.
-7. Level-up undone last cycle, still consistent → HOLD / COOLDOWN.
-8. Manual target edit mid-week → that week is NOT_ELIGIBLE.
-9. Inactive week (no logs at all) → HOLD / INACTIVE_WEEK for every habit.
-10. Toggle + daily → HOLD / NOT_ADAPTIVE. Toggle + 3×/week → frequency changes to 4×, capped at 7.
-11. `SPECIFIC_DAYS` habit logged on an unscheduled day → the log doesn't affect the rate.
-12. Overachievement (value > target) counts as one hit, not more.
-13. `DAILY` habit every 10 days, a week with no due day → HOLD / NOT_ELIGIBLE. An interval edit mid-week → that week is NOT_ELIGIBLE.
+1. `SPECIFIC_DAYS` habit logged on an unscheduled day → the log doesn't affect the rate or the streak.
+2. Overachievement (value > target) counts as one hit, not more.
+3. `DAILY` habit every 10 days, a week with no due day → no rate. Days between due days don't break the streak.
+4. An interval, weekdays or quota edit → days before it keep the old schedule (`scheduleOn`), so past rates and streaks don't change. A new interval counts from the day it takes effect.
+5. Backfilling across a target change → `targetSnapshot` is the target effective on that date (`targetOn`).
+6. `TIMES_PER_WEEK` streak → the current week counts only once its quota is met, and an unfinished week doesn't break it.
 
 **Playwright golden paths:**
 
 1. Register → onboarding (2 cores, 3 habits) → lands on Today.
 2. Log a toggle, a count via the `+` button, and a duration via start/stop; reload; the values persist and the day progress is correct.
 3. Backfill yesterday; the streak updates.
-4. With seeded logs and a fake clock: the review appears, the badge shows on Today, undo works, and undo disappears after logging at the new level.
 
-Seed script (`prisma/seed.ts`): creates a demo user with 8 weeks of realistic logs, including one habit that levelled up twice and one that deloaded. It's used for local development.
+Seed script (`pnpm --filter @notch/api seed [--timezone=…] [--username=…]`): creates a demo user with 8 weeks of realistic logs. It's used for local development.
 
 **Playwright setup** (`apps/web/playwright.config.ts`, `pnpm test:e2e`): the built API serves the built web app on port 3100, one origin under the production CSP, as in production. Each run drops and recreates a `notch_e2e` database (on the compose Postgres locally, a service container in CI) and applies the migrations. Each spec registers its own users (through the UI, or `registerViaApi` in `e2e/support/users.ts`), so specs don't depend on each other or on order. The e2e API raises `MAX_USERS` and `AUTH_THROTTLE_LIMIT`.
 
@@ -1289,13 +1014,13 @@ Each phase ends in a working, demo-able state. Shared-package logic for a phase 
 
 ### Phase 3: Habits
 
-- [ ] Prisma: `Habit`, `TargetChange` (manual changes only for now)
-- [ ] Shared: habit schemas with cross-field refinements, `isScheduledOn`, step math, `projectLevels` preview, `adaptiveApplicable()`
-- [ ] API: habits CRUD, order, archive; manual target edits write a `MANUAL` TargetChange
-- [ ] Web: habit form (a dialog for new habits, a page for editing) with all sections, level preview and toggle-schedule hint; habits shown on core cards
-- [ ] Tests: schema refinements, schedule helpers, step math, manual change recording
+- [ ] Prisma: `Habit`, `TargetChange`
+- [ ] Shared: habit schemas with cross-field refinements, `isScheduledOn`, `scheduleOn`
+- [ ] API: habits CRUD, order, archive; target and schedule edits write a TargetChange
+- [ ] Web: habit form (a dialog for new habits, a page for editing) with all sections; habits shown on core cards
+- [ ] Tests: schema refinements, schedule helpers, change recording (same-day folding)
 
-**Done when:** a user can create every combination of type × schedule, with level settings, and see habits in the structure.
+**Done when:** a user can create every combination of type × schedule and see habits in the structure.
 
 ### Phase 4: Logging and the Today screen
 
@@ -1307,37 +1032,25 @@ Each phase ends in a working, demo-able state. Shared-package logic for a phase 
 
 **Done when:** the user can log every habit type for today and the past 6 days, and see progress and streaks update instantly and correctly.
 
-### Phase 5: Adaptive difficulty and weekly review
+### Phase 5: Stats
 
-- [ ] Prisma: `WeeklyReview`; link `TargetChange` to reviews
-- [ ] Shared: `isEligibleWeek`, `decideForHabit`, cooldown derivation, inactive-week detection, `PROGRESSION_CONFIG`, reason sentences
-- [ ] API: `WeeklyReviewService.runForUser` (transactional, idempotent), `ensureDue` hooked into `/today`, `/reviews/latest` and log writes; undo endpoint with all four checks; review list/detail/seen; target-history endpoint
-- [ ] `/today` returns `change`, `pendingReview` and `welcomeBack`
-- [ ] Web: target-change badge and popover with undo; review banner; weekly review page (levelled up / eased off / holding steady / inactive variant); review history
-- [ ] Tests: the full decision table (section 11); idempotency under concurrent `ensureDue` calls; undo rules; review timing across timezones and DST
-- [ ] Dev-only endpoint/CLI: `pnpm --filter @notch/api review:run --user <id> --week <date>` to trigger reviews manually during QA
-
-**Done when:** seeded data produces correct level-ups and deloads on the first visit after Monday 00:00 in the user's timezone, the user sees them on Today and in the review, and undo behaves exactly as specified.
-
-### Phase 6: Stats
-
-- [ ] Shared: range helpers, heatmap builder, target-series builder
+- [ ] Shared: range helpers, heatmap builder
 - [ ] API: `/stats/overview` and `/stats/habits/:id`
-- [ ] Web: Stats page (KPIs, completion line, by-core bars, streak leaderboard); habit detail page (heatmap, target-over-time step chart with markers, totals, editable recent log list)
+- [ ] Web: Stats page (KPIs, completion line, by-core bars, streak leaderboard); habit detail page (heatmap, totals, editable recent log list)
 - [ ] Tests: stats calculations against seeded fixtures; chart table fallbacks
 
 **Done when:** a user with 8 weeks of seeded data sees accurate, readable stats at every range.
 
-### Phase 7: Onboarding, settings and copy
+### Phase 6: Onboarding, settings and copy
 
 - [ ] Shared: habit templates per core preset
-- [ ] Web: 3-step onboarding with resumable submission; `RequireOnboarded`; settings page (profile, timezone mismatch prompt, password, archived items, log out everywhere, delete account)
+- [ ] Web: 2-step onboarding with resumable submission; `RequireOnboarded`; settings page (profile, timezone mismatch prompt, password, archived items, log out everywhere, delete account)
 - [ ] Copy pass across every screen using the guide in section 14; centralize strings in `features/*/copy.ts` (ready for i18n later)
 - [ ] Empty, loading (skeletons) and error states for every page
 
 **Done when:** a brand-new user goes from sign-up to a populated Today screen in under two minutes, and every state has intentional copy.
 
-### Phase 8: Hardening and launch
+### Phase 7: Hardening and launch
 
 - [ ] Playwright golden paths green in CI
 - [ ] Accessibility audit (axe) and keyboard pass; responsive checks at 360 / 768 / 1280
@@ -1359,14 +1072,8 @@ Each phase ends in a working, demo-able state. Shared-package logic for a phase 
 | Day progress 1–49% | "Momentum's started. Keep it going." |
 | Day progress 50–99% | "More than halfway. Finish strong." |
 | Day progress 100% | "Everything done. That's how it's built." |
-| Level-up badge popover | "You hit this 13 of 14 days. Target moves from 10 to 12 min. You've earned it." |
-| Deload badge popover | "Rough week, 2 of 7. We've eased it to 8 min so you can rebuild. This isn't a step back." |
-| Holding steady | "Solid week. One more like it and this levels up." |
-| Undo confirmation | "Back to 10 min. We'll check again next week." |
-| Undo unavailable | "You've already logged at the new target, so this one's locked in." |
-| Inactive week | "You were away last week. Nothing changed. Pick up where you left off." |
 | Streak broken (habit detail) | "Streak reset. Your longest is still 21 days. Go beat it." |
-| Backfill note | "Logging for Tuesday. Last week's review won't change." |
+| Interval edit note | "The new rhythm starts today. Past days keep the old one." |
 | Too many habits (onboarding) | "Starting small makes it stick. You can add more anytime." |
 | Error saving | "Couldn't save that. Check your connection and try again." |
 
@@ -1385,7 +1092,8 @@ Listed so the architecture leaves room for them without building them now:
 | Reminders and notifications | Web push first; would add a `Reminder` table keyed on `timeOfDay`. This is also when a scheduled job (and, with several instances, a Postgres advisory lock) becomes worth adding |
 | Email and self-service password reset | Add an `email` column and a reset-token table; until then, `user:set-password` covers it |
 | Error tracking and performance budgets | Sentry, Lighthouse and latency targets if the app ever has users beyond a few |
-| Pause / vacation mode | Add `pausedFrom`/`pausedTo` on Habit; paused weeks become NOT_ELIGIBLE and don't break streaks |
+| Adaptive difficulty (automatic target changes) | Removed; may return later. `TargetChange` already records every target edit |
+| Pause / vacation mode | Add `pausedFrom`/`pausedTo` on Habit; paused days and weeks don't count in rates and don't break streaks |
 | Phone installation (PWA) | A web app manifest and icons so the app opens full-screen from the home screen; offline logging would need a sync queue |
 | Mobile apps | API is already client-agnostic; the shared package can be reused in React Native |
 | Configurable week start (Sunday) | `weekStartOf` already centralizes this |

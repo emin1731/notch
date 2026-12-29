@@ -1,15 +1,14 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
   addDays,
-  type ChangeLite,
   type CoreDto,
   daysToMask,
   type HabitDetailDto,
-  type TargetChangeDto,
   targetOn,
   todayIn,
 } from '@notch/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { toChangeLite } from '../src/habits/habit-history.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { createTestApp } from './create-test-app.js';
 import { registerUser, resetDb } from './helpers/auth.js';
@@ -25,8 +24,14 @@ describe('habits (e2e)', () => {
   let core: CoreDto;
   let today: string;
 
+  /** The habit's recorded edits, oldest first. */
   const history = async (id: string) =>
-    (await client.get(`/habits/${id}/target-history`)).body as TargetChangeDto[];
+    (
+      await prisma.targetChange.findMany({
+        where: { habitId: id },
+        orderBy: [{ effectiveFrom: 'asc' }, { createdAt: 'asc' }],
+      })
+    ).map(toChangeLite);
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -59,45 +64,22 @@ describe('habits (e2e)', () => {
 
     it.each(combos)('creates $type × $scheduleType', async (combo) => {
       const habit = await createHabit(client, core.id, combo);
-      const weeklyToggle = combo.type === 'TOGGLE' && combo.scheduleType === 'TIMES_PER_WEEK';
-      const adaptive = combo.type !== 'TOGGLE' || weeklyToggle;
       expect(habit).toMatchObject({
         type: combo.type,
         scheduleType: combo.scheduleType,
         targetValue: combo.targetValue ?? 1,
-        initialTargetValue: combo.targetValue ?? 1,
         daysOfWeek: combo.daysOfWeek ?? [],
         timesPerWeek: combo.timesPerWeek ?? null,
-        initialTimesPerWeek: combo.timesPerWeek ?? null,
         intervalDays: combo.scheduleType === 'DAILY' ? 1 : null,
-        adaptiveEnabled: false, // Levels stay off until asked for
-        adaptiveApplicable: adaptive,
         startDate: today,
         archivedAt: null,
-        recentChanges: [],
       });
-      // Default floor: half the initial value of the progressing field.
-      const expectedMin = !adaptive ? null : weeklyToggle ? 2 : combo.type === 'COUNT' ? 10 : 300;
-      expect(habit.minTarget).toBe(expectedMin);
+      expect(await history(habit.id)).toEqual([]);
     });
 
-    it('keeps an explicit minTarget and the level settings', async () => {
-      const habit = await createHabit(client, core.id, {
-        adaptiveEnabled: true,
-        minTarget: 15,
-        maxTarget: 40,
-        stepType: 'ABSOLUTE',
-        stepValue: 5,
-        timeOfDay: 'EVENING',
-      });
-      expect(habit).toMatchObject({
-        adaptiveEnabled: true,
-        minTarget: 15,
-        maxTarget: 40,
-        stepType: 'ABSOLUTE',
-        stepValue: 5,
-        timeOfDay: 'EVENING',
-      });
+    it('keeps the time of day', async () => {
+      const habit = await createHabit(client, core.id, { timeOfDay: 'EVENING' });
+      expect(habit.timeOfDay).toBe('EVENING');
     });
 
     it('allows a start date up to 6 days back, or in the future', async () => {
@@ -208,24 +190,21 @@ describe('habits (e2e)', () => {
       expect(await history(habit.id)).toEqual([]);
     });
 
-    it('records a target edit as a MANUAL change effective today', async () => {
+    it('records a target edit as a change effective today', async () => {
       const habit = await createHabit(client, core.id);
       const res = await client.patch(`/habits/${habit.id}`, { targetValue: 25 });
       expect(res.body.targetValue).toBe(25);
-      expect(res.body.initialTargetValue).toBe(20);
-      expect(res.body.recentChanges).toEqual([
+      expect(await history(habit.id)).toEqual([
         expect.objectContaining({
-          kind: 'MANUAL',
           field: 'TARGET_VALUE',
           fromValue: 20,
           toValue: 25,
           effectiveFrom: today,
-          undoneAt: null,
         }),
       ]);
     });
 
-    it('folds several edits on one day into one change, and drops it when undone by hand', async () => {
+    it('folds several edits on one day into one change, and drops it when reverted', async () => {
       const habit = await createHabit(client, core.id);
       await client.patch(`/habits/${habit.id}`, { targetValue: 25 });
       await client.patch(`/habits/${habit.id}`, { targetValue: 30 });
@@ -253,14 +232,9 @@ describe('habits (e2e)', () => {
         [addDays(today, -3), 20, 25],
         [today, 25, 30],
       ]);
-      const lite: ChangeLite[] = changes.map((c) => ({
-        ...c,
-        undone: c.undoneAt !== null,
-        createdAt: new Date(c.createdAt),
-      }));
-      expect(targetOn(addDays(today, -5), 30, lite)).toBe(20);
-      expect(targetOn(addDays(today, -1), 30, lite)).toBe(25);
-      expect(targetOn(today, 30, lite)).toBe(30);
+      expect(targetOn(addDays(today, -5), 30, changes)).toBe(20);
+      expect(targetOn(addDays(today, -1), 30, changes)).toBe(25);
+      expect(targetOn(today, 30, changes)).toBe(30);
     });
 
     it('records weekday and weekly-quota edits', async () => {
@@ -270,7 +244,7 @@ describe('habits (e2e)', () => {
       });
       const res = await client.patch(`/habits/${days.id}`, { daysOfWeek: [2, 4] });
       expect(res.body.daysOfWeek).toEqual([2, 4]);
-      expect(res.body.recentChanges[0]).toMatchObject({
+      expect((await history(days.id))[0]).toMatchObject({
         field: 'DAYS_OF_WEEK',
         fromValue: daysToMask([1, 3, 5]),
         toValue: daysToMask([2, 4]),
@@ -284,26 +258,25 @@ describe('habits (e2e)', () => {
         timesPerWeek: 3,
       });
       const quota = await client.patch(`/habits/${weekly.id}`, { timesPerWeek: 4 });
-      expect(quota.body.recentChanges[0]).toMatchObject({
+      expect(quota.body.timesPerWeek).toBe(4);
+      expect((await history(weekly.id))[0]).toMatchObject({
         field: 'TIMES_PER_WEEK',
         fromValue: 3,
         toValue: 4,
       });
     });
 
-    it('records an interval edit like a weekday edit, and drops it when undone by hand', async () => {
+    it('records an interval edit like a weekday edit, and drops it when reverted', async () => {
       const habit = await createHabit(client, core.id);
       const res = await client.patch(`/habits/${habit.id}`, { intervalDays: 2 });
       expect(res.status).toBe(200);
       expect(res.body.intervalDays).toBe(2);
-      expect(res.body.recentChanges).toEqual([
+      expect(await history(habit.id)).toEqual([
         expect.objectContaining({
-          kind: 'MANUAL',
           field: 'INTERVAL_DAYS',
           fromValue: 1,
           toValue: 2,
           effectiveFrom: today,
-          undoDeadline: null,
         }),
       ]);
       // Unchanged: nothing new is recorded.
@@ -366,12 +339,10 @@ describe('habits (e2e)', () => {
     });
 
     it('checks the merged habit, not just the patch', async () => {
-      const daily = await createHabit(client, core.id, { minTarget: 15 });
+      const daily = await createHabit(client, core.id);
       const cases: [object, string][] = [
         [{ daysOfWeek: [1] }, 'daysOfWeek'],
         [{ timesPerWeek: 3 }, 'timesPerWeek'],
-        [{ targetValue: 10 }, 'minTarget'],
-        [{ maxTarget: 10 }, 'maxTarget'],
       ];
       for (const [body, path] of cases) {
         const res = await client.patch(`/habits/${daily.id}`, body);

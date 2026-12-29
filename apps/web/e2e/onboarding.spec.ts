@@ -38,8 +38,6 @@ test('register → onboarding (2 cores, 3 habits) → Today', async ({ page }) =
   await dialog.getByLabel('Target (minutes)').fill('15');
   await dialog.getByRole('button', { name: 'Add habit' }).click();
   await expect(page.getByText('3 habits picked.')).toBeVisible();
-  await page.getByRole('button', { name: 'Next' }).click();
-
   await page.getByRole('button', { name: 'Start' }).click();
 
   await expect(page).toHaveURL('/today');

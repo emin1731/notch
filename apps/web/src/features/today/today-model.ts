@@ -3,12 +3,11 @@ import {
   computeProgress,
   isHit,
   isLocalDate,
+  LIMITS,
   type LocalDate,
   type LogWriteResult,
-  PROGRESSION_CONFIG,
   type TodayHabit,
   type TodayResponse,
-  weekStartOf,
 } from '@notch/shared';
 import { TODAY_COPY } from './copy';
 
@@ -114,7 +113,7 @@ export function progressMessage(dayProgress: number | null): string | null {
 }
 
 /** The earliest day that can still be logged. */
-export const earliestDate = (today: LocalDate) => addDays(today, -PROGRESSION_CONFIG.backfillDays);
+export const earliestDate = (today: LocalDate) => addDays(today, -LIMITS.backfillDays);
 
 /** A `?date=` within the backfill window, or null (meaning: show today). */
 export function clampDate(param: string | null, today: LocalDate): LocalDate | null {
@@ -130,13 +129,6 @@ export const weekdayName = (date: LocalDate) =>
     new Date(`${date}T00:00:00Z`),
   );
 
-/** The note on a past day; it mentions Levels only when the day is in an earlier week. */
-export function backfillNote(date: LocalDate, today: LocalDate): string | null {
-  if (date === today) {
-    return null;
-  }
-  const day = weekdayName(date);
-  return weekStartOf(date) < weekStartOf(today)
-    ? TODAY_COPY.backfillEarlierWeek(day)
-    : TODAY_COPY.backfill(day);
-}
+/** The note on a past day. */
+export const backfillNote = (date: LocalDate, today: LocalDate): string | null =>
+  date === today ? null : TODAY_COPY.backfill(weekdayName(date));

@@ -20,8 +20,12 @@ import { FailureAlert, StepFooter, StepHeader, type StepProps } from './StepPart
 
 const copy = ONBOARDING_COPY.habits;
 
-/** Step 2: suggestions for each picked preset, plus habits of your own. */
-export function StepHabits(props: StepProps) {
+/** Step 2: suggestions for each picked preset, plus habits of your own; then everything is created. */
+export function StepHabits({
+  submitting,
+  onStart,
+  ...props
+}: StepProps & { submitting: boolean; onStart: () => void }) {
   const { cores, habits, created, addHabit, removeHabit, setStep } = useOnboarding();
   const [adding, setAdding] = useState<string | null>(null);
   const saved = (key: string) => created.habits[key] !== undefined;
@@ -143,8 +147,10 @@ export function StepHabits(props: StepProps) {
         </Alert>
       )}
 
-      <StepFooter onBack={() => setStep(0)}>
-        <Button onClick={() => setStep(2)}>{habits.length === 0 ? 'Skip for now' : 'Next'}</Button>
+      <StepFooter onBack={submitting ? undefined : () => setStep(0)}>
+        <Button disabled={submitting} onClick={onStart}>
+          {submitting ? 'Setting up…' : habits.length === 0 ? 'Skip for now' : 'Start'}
+        </Button>
       </StepFooter>
 
       <Dialog open={adding !== null} onOpenChange={(open) => !open && setAdding(null)}>
@@ -152,7 +158,7 @@ export function StepHabits(props: StepProps) {
           <DialogHeader>
             <DialogTitle>Your own habit</DialogTitle>
             <DialogDescription>
-              The essentials now; levels and the time of day can be changed later.
+              The essentials now; the time of day can be changed later.
             </DialogDescription>
           </DialogHeader>
           {adding && (

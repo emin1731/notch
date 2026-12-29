@@ -1,6 +1,6 @@
 # notch
 
-A personal habit tracker with adaptive difficulty. The spec lives in
+A personal habit tracker. The spec lives in
 [docs/habit-tracker-implementation-plan.md](docs/habit-tracker-implementation-plan.md); the backend
 is built in the sprints listed in [docs/backend-sprints.md](docs/backend-sprints.md).
 
@@ -47,16 +47,7 @@ pnpm --filter @notch/api build
 pnpm --filter @notch/api seed --timezone=Asia/Baku     # log in as demo / demo-password
 ```
 
-`--username=<name>` seeds another user instead of `demo`. `--pending-review` stops the history at
-the end of last week without reviewing it, so the next visit runs a fresh review on any day
-(Playwright uses both).
-
-Weekly reviews run on the first visit of a new week and apply the Levels changes, which show as
-badges on Today. To try one without waiting for a Monday:
-
-```bash
-pnpm --filter @notch/api review:run demo --week=2026-11-09   # development only; idempotent
-```
+`--username=<name>` seeds another user instead of `demo` (Playwright seeds one per spec).
 
 ## Accounts
 

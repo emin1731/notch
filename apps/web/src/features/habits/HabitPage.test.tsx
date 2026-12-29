@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { API, signedIn, testUser } from '@/test/auth';
 import { renderApp } from '@/test/render';
 import { server } from '@/test/server';
-import { habitStats, heatmapDays, mockStatsApi, targetChange } from '@/test/stats-api';
+import { habitStats, heatmapDays, mockStatsApi } from '@/test/stats-api';
 import { fakeCore, fakeHabit, mockStructureApi } from '@/test/structure-api';
 
 const today = todayIn(testUser.timezone, new Date());
@@ -37,9 +37,6 @@ function setup(
           habitId: habit.id,
           range: range as '30d',
           heatmap: [...heatmap],
-          targetSeries: extra.targetSeries ?? [
-            { date: heatmap[0]!.date, target: habit.targetValue },
-          ],
         }),
     },
   });
@@ -67,7 +64,6 @@ const deepWork = fakeHabit({
   name: 'Deep work',
   type: 'DURATION',
   targetValue: 3300,
-  initialTargetValue: 3000,
   longestStreak: 21,
   startDate: daysAgo(60),
 });
@@ -94,7 +90,7 @@ describe('habit page', () => {
     );
   });
 
-  it('totals the range, counting only the level-ups that stuck', async () => {
+  it('totals the range', async () => {
     const heatmap = days();
     setup(deepWork, heatmap, {
       habitId: deepWork.id,
@@ -103,38 +99,11 @@ describe('habit page', () => {
       occurrences: 24,
       totalValue: 45_000,
     });
-    server.use(
-      http.get(`${API}/habits/:id/target-history`, () =>
-        HttpResponse.json([
-          // Before the window: not counted.
-          targetChange({
-            habitId: deepWork.id,
-            effectiveFrom: daysAgo(45),
-            fromValue: 2700,
-            toValue: 3000,
-          }),
-          targetChange({
-            habitId: deepWork.id,
-            effectiveFrom: daysAgo(17),
-            fromValue: 3000,
-            toValue: 3300,
-          }),
-          targetChange({
-            habitId: deepWork.id,
-            effectiveFrom: daysAgo(3),
-            fromValue: 3300,
-            toValue: 3600,
-            undoneAt: `${daysAgo(2)}T08:00:00.000Z`,
-          }),
-        ]),
-      ),
-    );
     renderApp(`/habits/${deepWork.id}`);
 
     const totals = await screen.findByLabelText('Totals');
     expect(totals).toHaveTextContent('Completion75%18 of 24 days');
     expect(totals).toHaveTextContent('Total logged12 h 30 min');
-    expect(totals).toHaveTextContent('Level-ups1in this range');
   });
 
   it('labels every heatmap day, and its table says the same', async () => {
@@ -171,68 +140,6 @@ describe('habit page', () => {
       `${dateText(daysAgo(4))}0 min—not scheduled`,
       `${dateText(daysAgo(5))}10 min—not scheduled, bonus 10 min`,
     ]);
-  });
-
-  it('charts the target, with an undone change in its table', async () => {
-    const heatmap = days();
-    setup(deepWork, heatmap, {
-      habitId: deepWork.id,
-      targetSeries: [
-        { date: heatmap[0]!.date, target: 3000 },
-        { date: daysAgo(17), target: 3300 },
-      ],
-    });
-    server.use(
-      http.get(`${API}/habits/:id/target-history`, () =>
-        HttpResponse.json([
-          targetChange({
-            habitId: deepWork.id,
-            effectiveFrom: daysAgo(17),
-            fromValue: 3000,
-            toValue: 3300,
-          }),
-          targetChange({
-            habitId: deepWork.id,
-            kind: 'DELOAD',
-            effectiveFrom: daysAgo(3),
-            fromValue: 3300,
-            toValue: 3000,
-            undoneAt: `${daysAgo(2)}T08:00:00.000Z`,
-          }),
-        ]),
-      ),
-    );
-    const user = userEvent.setup();
-    renderApp(`/habits/${deepWork.id}`);
-
-    const chart = await screen.findByRole('region', { name: 'Target over time' });
-    expect(chart).toHaveTextContent('From 50 min to 55 min: 1 level-ups, 0 deloads, 1 undone.');
-    await user.click(within(chart).getByRole('radio', { name: 'Table' }));
-    expect(
-      within(chart)
-        .getAllByRole('row')
-        .slice(1)
-        .map((row) => row.textContent),
-    ).toEqual([
-      `${dateText(daysAgo(3))}55 → 50 minEased off (undone)`,
-      `${dateText(daysAgo(17))}50 → 55 minLevelled up`,
-      `${dateText(heatmap[0]!.date)}50 minStart of the range`,
-    ]);
-  });
-
-  it('says so when the target didn’t change, and has no target chart for a daily toggle', async () => {
-    setup(deepWork, days());
-    const { unmount } = renderApp(`/habits/${deepWork.id}`);
-    expect(
-      await screen.findByText("This target hasn't changed in this range: 55 min throughout."),
-    ).toBeInTheDocument();
-    unmount();
-
-    const vitamins = fakeHabit({ coreId: career.id, name: 'Vitamins' });
-    setup(vitamins, heatmapDays(today, 30));
-    renderApp(`/habits/${vitamins.id}`);
-    await screen.findByRole('region', { name: 'Calendar' });
-    expect(screen.queryByRole('heading', { name: 'Target over time' })).not.toBeInTheDocument();
   });
 
   it('edits a recent day in minutes, and the stats refresh', async () => {
@@ -371,5 +278,36 @@ describe('habit page: archiving', () => {
     await user.click(screen.getByRole('button', { name: 'Unarchive' }));
     expect(await screen.findByText('Deep work is back.')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('Archived')).not.toBeInTheDocument());
+  });
+});
+
+describe('habit page: deleting', () => {
+  it('deletes the habit after a confirmation and goes back to Cores', async () => {
+    signedIn();
+    setup(deepWork, days());
+    const user = userEvent.setup();
+    const { router } = renderApp(`/habits/${deepWork.id}`);
+
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete Deep work?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete habit' }));
+
+    expect(await screen.findByText('Deep work is deleted.')).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/cores'));
+    expect(screen.queryByRole('heading', { name: 'Habit not found' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the habit when the confirmation is cancelled', async () => {
+    signedIn();
+    setup(deepWork, days());
+    const user = userEvent.setup();
+    const { router } = renderApp(`/habits/${deepWork.id}`);
+
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
+    );
+    expect(router.state.location.pathname).toBe(`/habits/${deepWork.id}`);
+    expect(screen.getByRole('heading', { level: 1, name: 'Deep work' })).toBeInTheDocument();
   });
 });

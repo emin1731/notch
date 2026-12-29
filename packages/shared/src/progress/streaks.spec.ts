@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays } from '../dates/week.js';
-import type { ChangeLite } from '../progression/history.js';
+import type { ChangeLite } from '../schedule/history.js';
 import { daysToMask } from '../schedule/days.js';
 import type { ScheduleSnapshot } from '../schedule/is-scheduled.js';
 import { habitHistory } from './history.js';
@@ -109,12 +109,10 @@ describe('weekStats', () => {
     // Was Tue/Thu until Wednesday, Mon/Wed/Fri from Wednesday on.
     const changes: ChangeLite[] = [
       {
-        kind: 'MANUAL',
         field: 'DAYS_OF_WEEK',
         fromValue: daysToMask([2, 4]),
         toValue: daysToMask([1, 3, 5]),
         effectiveFrom: day(2),
-        undone: false,
         createdAt: new Date('2026-11-18T08:00:00Z'),
       },
     ];

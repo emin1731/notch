@@ -83,7 +83,7 @@ describe('stats (e2e)', () => {
     expect(stats.overallRate).toBeCloseTo(mean(Object.values(RATES_7D)));
   });
 
-  it('7d: per core, daily series, streaks and changes', async () => {
+  it('7d: per core, daily series and streaks', async () => {
     const stats = await overview('7d');
     expect(stats.cores.map((core) => [core.name, core.rate])).toEqual([
       ['Health', (6 / 7 + 1 + 1 + 1) / 4],
@@ -107,7 +107,6 @@ describe('stats (e2e)', () => {
       ['Journal', 16],
       ['Gym', 8],
     ]);
-    expect(stats.changes).toEqual({ levelUps: 0, deloads: 1 }); // Deep work, Monday
   });
 
   it('90d and 365d: the whole history', async () => {
@@ -120,8 +119,6 @@ describe('stats (e2e)', () => {
       (58 / 59 + 1 + 1) / 3,
       29 / 32,
     ]);
-    // Meditate and Deep work levelled up twice each; Deep work deloaded on Monday.
-    expect(stats.changes).toEqual({ levelUps: 4, deloads: 1 });
     expect(stats.daily).toHaveLength(90);
     expect(stats.daily[0]).toEqual({ date: '2026-08-22', rate: null }); // before any habit
   });
@@ -147,23 +144,19 @@ describe('stats (e2e)', () => {
     expect((await habit('Cold shower', '30d')).rate).toBe(29 / 30);
   });
 
-  it('habit detail: target series, heatmap and totals', async () => {
-    const deepWork = await habit('Deep work', '90d');
-    expect(deepWork).toMatchObject({
+  it('habit detail: heatmap and totals', async () => {
+    expect(await habit('Deep work', '90d')).toMatchObject({
       from: '2026-09-21',
       to: '2026-11-19',
-      field: 'TARGET_VALUE',
       longestStreak: 7,
       currentStreak: 0,
     });
-    expect(deepWork.targetSeries).toEqual([
-      { date: '2026-09-21', target: 3000 },
-      { date: '2026-10-05', target: 3300 },
-      { date: '2026-10-19', target: 3600 },
-      { date: '2026-11-16', target: 3300 },
-    ]);
-    expect((await habit('Gym', '90d')).targetSeries).toEqual([{ date: '2026-09-21', target: 3 }]);
-    expect((await habit('Gym', '90d')).field).toBe('TIMES_PER_WEEK');
+
+    // Read's target was 20 pages until it was edited to 25 on 11-02.
+    const read = await habit('Read', '30d');
+    const readDay = (date: string) => read.heatmap.find((entry) => entry.date === date);
+    expect(readDay('2026-11-01')).toMatchObject({ value: 20, target: 20, hit: true });
+    expect(readDay('2026-11-02')).toMatchObject({ value: 25, target: 25, hit: true });
 
     // Strength was Tue/Thu until 10-26, Mon/Wed/Fri since.
     const strength = await habit('Strength', '30d');

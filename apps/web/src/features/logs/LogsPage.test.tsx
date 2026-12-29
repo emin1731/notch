@@ -75,6 +75,32 @@ describe('logs page', () => {
     ]);
   });
 
+  it('hides archived habits until “Show archived” is on', async () => {
+    mockStructureApi({
+      cores: [mind],
+      habits: [journal, { ...read, archivedAt: '2026-11-18T09:00:00.000Z' }],
+    });
+    mockStatsApi({ overview });
+    const user = userEvent.setup();
+    renderApp('/logs');
+
+    const names = async () =>
+      within(within(await grid()).getAllByRole('row')[0]!)
+        .getAllByRole('columnheader')
+        .map((cell) => cell.textContent);
+    expect(await names()).toEqual(['Day', 'Journal']);
+
+    await user.click(screen.getByRole('switch', { name: 'Show archived' }));
+    expect(await names()).toEqual(['Day', 'Journal', 'Read']);
+  });
+
+  it('has no switch when nothing is archived', async () => {
+    mockStatsApi({ overview });
+    renderApp('/logs');
+    await grid();
+    expect(screen.queryByRole('switch', { name: 'Show archived' })).not.toBeInTheDocument();
+  });
+
   it('follows the range, keeping it in the URL', async () => {
     const api = mockStatsApi({ overview });
     const user = userEvent.setup();
@@ -87,11 +113,10 @@ describe('logs page', () => {
     expect(api.ranges).toEqual(['30d', '90d']);
   });
 
-  it('is in the navigation, where the review used to be', async () => {
+  it('is in the navigation', async () => {
     mockStatsApi({ overview });
-    const { router } = renderApp('/review');
+    renderApp('/today');
     await screen.findByRole('heading', { level: 1, name: 'Today' });
-    expect(router.state.location.pathname).toBe('/today');
     expect(screen.getAllByRole('link', { name: 'Logs' })[0]).toHaveAttribute('href', '/logs');
   });
 });

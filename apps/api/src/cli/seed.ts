@@ -1,10 +1,7 @@
 /**
  * Creates (or recreates) the demo user with 8 weeks of history. Development only.
  *
- *   pnpm --filter @notch/api seed [--timezone=Europe/Berlin] [--username=demo] [--pending-review]
- *
- * `--pending-review` stops the history at the end of last week, before its review: the next visit
- * reviews last week, as on a Monday morning, on any day.
+ *   pnpm --filter @notch/api seed [--timezone=Europe/Berlin] [--username=demo]
  */
 import { timezoneSchema, todayIn, usernameSchema } from '@notch/shared';
 import { parseArgs } from 'node:util';
@@ -20,7 +17,6 @@ await runCli(async (app) => {
     options: {
       timezone: { type: 'string', default: 'UTC' },
       username: { type: 'string', default: DEMO_USERNAME },
-      'pending-review': { type: 'boolean', default: false },
     },
   });
   const timezone = timezoneSchema.parse(values.timezone);
@@ -28,14 +24,8 @@ await runCli(async (app) => {
   const today = todayIn(timezone, new Date());
 
   const passwordHash = await app.get(PasswordService).hash(DEMO_PASSWORD);
-  const { habitIds } = await seedDemo(app, {
-    username,
-    today,
-    timezone,
-    passwordHash,
-    pendingMonday: values['pending-review'],
-  });
+  const { habitIds } = await seedDemo(app, { username, today, timezone, passwordHash });
   console.log(
-    `Seeded "${username}" / "${DEMO_PASSWORD}" (${timezone}) with ${Object.keys(habitIds).length} habits and 8 weeks of logs${values['pending-review'] ? ', last week not reviewed yet' : ''}.`,
+    `Seeded "${username}" / "${DEMO_PASSWORD}" (${timezone}) with ${Object.keys(habitIds).length} habits and 8 weeks of logs.`,
   );
 });

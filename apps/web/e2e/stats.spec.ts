@@ -1,6 +1,6 @@
 import type { HabitDto, HabitStatsDto, StatsOverviewDto } from '@notch/shared';
 import { expect, type Page, test } from '@playwright/test';
-import { logInViaApi, seedPendingReview } from './support/seed';
+import { logInViaApi, seedDemoUser } from './support/seed';
 
 const percent = (rate: number | null) => (rate === null ? '—' : `${Math.round(rate * 100)}%`);
 
@@ -22,7 +22,7 @@ function failOnConsoleErrors(page: Page) {
 
 test('the stats page shows the API’s numbers at every range', async ({ page }) => {
   const errors = failOnConsoleErrors(page);
-  await logInViaApi(page.request, seedPendingReview());
+  await logInViaApi(page.request, seedDemoUser());
   await page.goto('/stats');
 
   for (const [label, range] of [
@@ -39,9 +39,6 @@ test('the stats page shows the API’s numbers at every range', async ({ page })
       `${percent(data.overallRate)}of what you planned`,
     );
     await expect(numbers).toContainText(`Best streak${data.topStreaks[0]?.currentStreak ?? '—'}`);
-    await expect(
-      numbers.getByLabel(`${data.changes.levelUps} up, ${data.changes.deloads} eased off`),
-    ).toBeVisible();
     for (const core of data.cores) {
       await expect(page.getByRole('region', { name: 'By core' })).toContainText(
         `${core.name}${percent(core.rate)}`,
@@ -53,7 +50,7 @@ test('the stats page shows the API’s numbers at every range', async ({ page })
 
 test('a habit’s detail matches the API, and editing yesterday updates it', async ({ page }) => {
   const errors = failOnConsoleErrors(page);
-  await logInViaApi(page.request, seedPendingReview());
+  await logInViaApi(page.request, seedDemoUser());
   const habits = await get<HabitDto[]>(page, '/habits');
   const read = habits.find((habit) => habit.name === 'Read')!;
 

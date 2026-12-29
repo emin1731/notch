@@ -11,13 +11,12 @@ const apiDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../../api');
 export const SEED_PASSWORD = 'demo-password';
 
 /**
- * Seeds a user of its own with the demo history through last Sunday, last week not reviewed yet:
- * the first visit reviews it, on any day (its one change: Deep work eases off, 60 → 55 min).
- * Runs the seed CLI against the e2e database, outside the production-mode server.
+ * Seeds a user of its own with the demo history (8 weeks through today). Runs the seed CLI
+ * against the e2e database, outside the production-mode server.
  */
-export function seedPendingReview(): { username: string; password: string } {
+export function seedDemoUser(): { username: string; password: string } {
   const username = uniqueUsername('seed');
-  execFileSync('node', ['dist/cli/seed.js', `--username=${username}`, '--pending-review'], {
+  execFileSync('node', ['dist/cli/seed.js', `--username=${username}`], {
     cwd: apiDir,
     stdio: 'pipe',
     env: {

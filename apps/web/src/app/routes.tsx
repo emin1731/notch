@@ -73,8 +73,6 @@ export const routes: RouteObject[] = [
                   },
                   { path: '/stats', lazy: page(() => import('@/features/stats/StatsPage')) },
                   { path: '/logs', lazy: page(() => import('@/features/logs/LogsPage')) },
-                  // The review page is gone; old links land on Today.
-                  { path: '/review/*', element: <Navigate to="/today" replace /> },
                   {
                     path: '/settings',
                     handle: narrow,
