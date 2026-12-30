@@ -1,0 +1,124 @@
+import type {
+  CalendarHabit,
+  DayNoteDto,
+  HeatmapDay,
+  LocalDate,
+  LocalMonth,
+  TodoDto,
+} from '@notch/shared';
+import { http, HttpResponse } from 'msw';
+import { API, apiError } from './auth';
+import { server } from './server';
+import { nextId } from './structure-api';
+
+export function calendarHabit(
+  fields: Partial<CalendarHabit> & Pick<CalendarHabit, 'name'>,
+): CalendarHabit {
+  return {
+    habitId: nextId(),
+    type: 'TOGGLE',
+    unit: null,
+    scheduleType: 'DAILY',
+    startDate: '2026-11-01',
+    archived: false,
+    days: [],
+    ...fields,
+  };
+}
+
+/** A day of a calendar row: due, nothing logged, unless `fields` say otherwise. */
+export function calendarDay(date: LocalDate, fields: Partial<HeatmapDay> = {}): HeatmapDay {
+  return { date, value: 0, target: 1, hit: false, scheduled: true, ...fields };
+}
+
+export function todo(fields: Partial<TodoDto> & Pick<TodoDto, 'title'>): TodoDto {
+  return {
+    id: nextId(),
+    month: '2026-12',
+    done: false,
+    createdAt: '2026-12-01T08:00:00.000Z',
+    ...fields,
+  };
+}
+
+/**
+ * `/calendar` over these habits (each sent with only its days in the range) and in-memory notes,
+ * written through `PUT` and `DELETE /notes/:date`. `failNotes` makes the next note write fail.
+ */
+export function mockCalendarApi({
+  habits = [],
+  notes = [],
+}: { habits?: CalendarHabit[]; notes?: DayNoteDto[] } = {}) {
+  const state = { notes: [...notes], failNotes: 0, fetches: 0 };
+  const writes: { method: string; date: string; text?: string }[] = [];
+  const fail = () => {
+    if (state.failNotes > 0) {
+      state.failNotes -= 1;
+      return apiError(500, 'INTERNAL', 'Something went wrong');
+    }
+    return null;
+  };
+  server.use(
+    http.get(`${API}/calendar`, ({ request }) => {
+      state.fetches += 1;
+      const params = new URL(request.url).searchParams;
+      const from = params.get('from')!;
+      const to = params.get('to')!;
+      const inRange = (date: string) => date >= from && date <= to;
+      return HttpResponse.json({
+        from,
+        to,
+        habits: habits.map((habit) => ({
+          ...habit,
+          days: habit.days.filter((d) => inRange(d.date)),
+        })),
+        notes: state.notes
+          .filter((note) => inRange(note.date))
+          .toSorted((a, b) => a.date.localeCompare(b.date)),
+      });
+    }),
+    http.put(`${API}/notes/:date`, async ({ params, request }) => {
+      const date = params.date as string;
+      const { text } = (await request.json()) as { text: string };
+      writes.push({ method: 'PUT', date, text });
+      const failure = fail();
+      if (failure) return failure;
+      state.notes = [...state.notes.filter((note) => note.date !== date), { date, text }];
+      return HttpResponse.json({ date, text });
+    }),
+    http.delete(`${API}/notes/:date`, ({ params }) => {
+      const date = params.date as string;
+      writes.push({ method: 'DELETE', date });
+      const failure = fail();
+      if (failure) return failure;
+      state.notes = state.notes.filter((note) => note.date !== date);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  return { state, writes };
+}
+
+/** `/todos` over in-memory items, with `PATCH /todos/:id`. `failNext` fails the next write. */
+export function mockTodosApi(initial: TodoDto[] = []) {
+  const state = { todos: [...initial], failNext: 0 };
+  const patches: { id: string; body: unknown }[] = [];
+  server.use(
+    http.get(`${API}/todos`, ({ request }) => {
+      const month = new URL(request.url).searchParams.get('month') as LocalMonth;
+      return HttpResponse.json(state.todos.filter((item) => item.month === month));
+    }),
+    http.patch(`${API}/todos/:id`, async ({ params, request }) => {
+      const body = (await request.json()) as Partial<TodoDto>;
+      patches.push({ id: params.id as string, body });
+      if (state.failNext > 0) {
+        state.failNext -= 1;
+        return apiError(500, 'INTERNAL', 'Something went wrong');
+      }
+      const item = state.todos.find((entry) => entry.id === params.id);
+      if (!item) return apiError(404, 'TODO_NOT_FOUND');
+      Object.assign(item, body);
+      return HttpResponse.json(item);
+    }),
+  );
+  return { state, patches };
+}

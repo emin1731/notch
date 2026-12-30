@@ -26,6 +26,15 @@ export const queryKeys = {
     /** Every range of one habit's stats. */
     habitAll: (id: string) => ['stats', 'habit', id] as const,
   },
+  /** Habits day by day with the notes: a week on Today, a month on Logs. */
+  calendar: {
+    all: ['calendar'] as const,
+    range: (from: string, to: string) => ['calendar', from, to] as const,
+  },
+  todos: {
+    all: ['todos'] as const,
+    month: (month: string) => ['todos', month] as const,
+  },
 };
 
 const invalidateAll = (client: QueryClient, keys: (QueryKey | undefined)[]) =>
@@ -45,18 +54,29 @@ export const invalidate = {
    * backfilling yesterday changes today's streak.
    */
   logWrite: (client: QueryClient, { habitId }: { date: string; habitId: string }) =>
-    invalidateAll(client, [queryKeys.today.all, queryKeys.habit(habitId), queryKeys.stats.all]),
+    invalidateAll(client, [
+      queryKeys.today.all,
+      queryKeys.habit(habitId),
+      queryKeys.stats.all,
+      queryKeys.calendar.all,
+    ]),
   habitChange: (client: QueryClient, { habitId }: { habitId?: string } = {}) =>
     invalidateAll(client, [
       queryKeys.habits.all,
       queryKeys.today.all,
       queryKeys.cores.all,
       queryKeys.stats.all,
+      queryKeys.calendar.all,
       habitId ? queryKeys.habit(habitId) : undefined,
     ]),
-  /** Today and the stats list habits in their order, as the lists do. */
+  /** Today, the stats and the calendar list habits in their order, as the lists do. */
   habitOrder: (client: QueryClient) =>
-    invalidateAll(client, [queryKeys.habits.all, queryKeys.today.all, queryKeys.stats.all]),
+    invalidateAll(client, [
+      queryKeys.habits.all,
+      queryKeys.today.all,
+      queryKeys.stats.all,
+      queryKeys.calendar.all,
+    ]),
   coreChange: (client: QueryClient) =>
     invalidateAll(client, [queryKeys.cores.all, queryKeys.today.all, queryKeys.stats.all]),
   /** Archiving or unarchiving a core: it cascades to its habits. */
@@ -66,5 +86,6 @@ export const invalidate = {
       queryKeys.habits.all,
       queryKeys.today.all,
       queryKeys.stats.all,
+      queryKeys.calendar.all,
     ]),
 };

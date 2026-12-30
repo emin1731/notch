@@ -1,6 +1,6 @@
 import type { HeatmapDay } from '@notch/shared';
 import { describe, expect, it } from 'vitest';
-import { type MarkContext, type MarkKind, markOf } from './mark-model';
+import { type MarkContext, type MarkKind, markLabel, markOf } from './mark-model';
 
 const today = '2026-12-27';
 const yesterday = '2026-12-26';
@@ -39,5 +39,18 @@ describe('markOf', () => {
     ['no day', undefined, 'blank'],
   ])('a times-a-week habit: %s', (_name, input, expected) => {
     expect(markOf(input, weekly)).toBe(expected);
+  });
+});
+
+describe('markLabel', () => {
+  const context = { habit: { type: 'COUNT' as const, unit: 'pages' }, weekly: false, today };
+
+  it('says the day in words', () => {
+    expect(markLabel(day({ value: 10 }), yesterday, context)).toMatch(/: 10 pages of 25 pages$/);
+  });
+
+  it('tells a day to come from one the habit had no part in', () => {
+    expect(markLabel(undefined, '2026-12-28', context)).toMatch(/: still to come$/);
+    expect(markLabel(undefined, '2026-12-01', context)).toMatch(/: not tracked$/);
   });
 });

@@ -33,6 +33,20 @@ describe('invalidation', () => {
     expect(stale(queryKeys.stats.habit('habit-1', '90d'))).toBe(true);
   });
 
+  it.each([
+    ['logWrite', (client: QueryClient) => invalidate.logWrite(client, { date: 'd', habitId: 'h' })],
+    ['habitChange', (client: QueryClient) => invalidate.habitChange(client)],
+    ['habitOrder', (client: QueryClient) => invalidate.habitOrder(client)],
+    ['coreArchive', (client: QueryClient) => invalidate.coreArchive(client)],
+  ])('%s refreshes the calendar: Today’s week and the Logs month', async (_name, run) => {
+    const client = new QueryClient();
+    client.setQueryData(queryKeys.calendar.range('2026-12-21', '2026-12-27'), {});
+    await run(client);
+    expect(
+      client.getQueryState(queryKeys.calendar.range('2026-12-21', '2026-12-27'))?.isInvalidated,
+    ).toBe(true);
+  });
+
   it('refreshes Today with a new habit order, as the lists', async () => {
     const client = new QueryClient();
     client.setQueryData(queryKeys.today.date('2026-11-19'), {});

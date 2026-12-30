@@ -195,33 +195,44 @@ R1–R3 are independent of the UI and can go in one backend PR. R5 carries most 
 
 **Goal:** the Today mockup, end to end.
 
-- [ ] **Calendar plumbing** (`features/calendar/api.ts`, `hooks.ts`): `useCalendar(from, to)` with a `queryKeys.calendar(from, to)` key under a `calendar` family. Add the family to `invalidate.logWrite`, `habitChange`, `habitOrder`, `coreChange` and `coreArchive`.
-- [ ] **Note bar** (`features/today/NoteBar.tsx`):
+- [x] **Calendar plumbing** (`features/calendar/api.ts`, `hooks.ts`): `useCalendar(from, to)` with a `queryKeys.calendar(from, to)` key under a `calendar` family. Add the family to `invalidate.logWrite`, `habitChange`, `habitOrder`, `coreChange` and `coreArchive`.
+- [x] **Note bar** (`features/today/NoteBar.tsx`):
   - A borderless one-line input labelled "Note", with the mockup's placeholder.
   - Reads the selected date's note from the week's calendar query.
   - Saves on blur or Enter (`PUT /notes/:date`) with an optimistic cache update, and Escape reverts.
   - A quiet "Saved" or error toast on failure. 200-character limit with a counter near the end.
-- [ ] **Week card** (`features/today/WeekCard.tsx`):
+- [x] **Week card** (`features/today/WeekCard.tsx`):
   - Header: "This week" and "21 – 27 Dec".
   - Columns M T W T F S S, with the selected day's letter emphasised.
   - Rows: every non-archived habit with days that week, as `<Mark>`s.
   - Footer: "Open December →", linking to `/logs?month=2026-12` (the month of the selected date).
   - A skeleton while loading. The card hides if the calendar fails (the habits still work).
   - Rows link to each habit's page. Read-only (editing happens on Today's cards and in Logs).
-- [ ] **To-do card** (`features/todos/TodoCard.tsx` plus `api.ts` and `hooks.ts`):
+- [x] **To-do card** (`features/todos/TodoCard.tsx` plus `api.ts` and `hooks.ts`):
   - "To do this month": the month's open items (up to 5), with checkboxes that tick optimistically.
   - Footer: "All N items →", linking to `/logs?month=…`.
   - Empty state: "Nothing to do this month." with an "Add" link to Logs.
-- [ ] **Side column:** progress card, then week card, then to-do card on wide screens; Decide 6 on phones. Keep the `TimezoneBanner` and the backfill note.
-- [ ] **Habit card:** for weekly habits, swap `WeekDots` for "Health · 2 of 3 this week". Check spacing, icon tiles and the progress bar against the mockup.
-- [ ] "+ Habit" button: per Decide 5.
-- [ ] **Tests** (component, MSW): calendar, notes and todos mocks next to `test/today-api.ts`.
+- [x] **Side column:** progress card, then week card, then to-do card on wide screens; Decide 6 on phones. Keep the `TimezoneBanner` and the backfill note.
+- [x] **Habit card:** for weekly habits, swap `WeekDots` for "Health · 2 of 3 this week". Check spacing, icon tiles and the progress bar against the mockup.
+- [x] "+ Habit" button: per Decide 5.
+- [x] **Tests** (component, MSW): calendar, notes and todos mocks next to `test/today-api.ts`.
   - The note saves, clears and reverts on Escape.
   - The week card shows the right mark per state.
   - Ticking a to-do updates the card and the Logs list cache.
   - Logging a habit refreshes the week card.
 
 **Done when:** Today matches the mockup in both themes and at the three widths, and its tests pass.
+
+**Done, 2026-12-30:**
+- **Layout:** one grid. Phones read progress, then the note and habits, then the week card and to-dos. Wide screens put progress, week and to-dos in a side column, with no more sticky column.
+- **"+ Habit" button:** kept as it was (Decide 5).
+- **Habit cards:** the core icon is round, and weekly habits read "Health · 2 of 3 this week" (`WeekDots` is gone). Group titles use the new `Section size="md"`.
+- **Week card:** `features/today/WeekCard.tsx`, fed by one `useCalendar` call in `TodayPage`, which also gives the note bar its note. Its region is named "This week, day by day", so it doesn't clash with the "This week" group. The date range never shows years.
+- **Note bar:** `features/today/NoteBar.tsx`, through `useSaveNote` in `features/calendar/hooks.ts`. The save shows at once in every cached range, and a failure refetches and shows a toast. Phones get the short placeholder.
+- **To-dos:** `features/todos/TodoCard.tsx` (with its `api.ts` and `hooks.ts`). Items ticked here stay, struck through, until the page is left.
+- **Tests:**
+  - `test/planning-api.ts` has mocks for the calendar, notes and to-dos, and `signedIn()` answers `/calendar` and `/todos` with empty results by default.
+  - New `WeekCard.test.tsx` and `TodayCards.test.tsx`, and the calendar invalidations are pinned in `query-keys.test.ts`.
 
 ## R5: Logs month view
 

@@ -1,4 +1,6 @@
 import type { HeatmapDay, LocalDate } from '@notch/shared';
+import { type DayContext, dayLabel } from '@/features/stats/heatmap-model';
+import { shortDate } from '@/lib/stats-format';
 
 /** What a day looks like in a habit's row on Logs and Today's week card. */
 export type MarkKind = 'done' | 'partly' | 'missed' | 'open' | 'bonus' | 'blank';
@@ -40,3 +42,18 @@ export const MARK_LEGEND: { kind: Exclude<MarkKind, 'blank'>; label: string }[] 
   { kind: 'open', label: 'Still open today' },
   { kind: 'bonus', label: 'Bonus' },
 ];
+
+/**
+ * A cell's accessible name: the day's status in words ("Tue, Dec 22: missed"), or, with no day,
+ * whether it's still to come or before the habit (or after it was archived).
+ */
+export function markLabel(
+  day: HeatmapDay | undefined,
+  date: LocalDate,
+  context: DayContext,
+): string {
+  if (day) {
+    return dayLabel(day, context);
+  }
+  return `${shortDate(date)}: ${date > context.today ? 'still to come' : 'not tracked'}`;
+}

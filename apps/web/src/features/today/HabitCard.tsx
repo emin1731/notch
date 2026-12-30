@@ -47,15 +47,20 @@ export function HabitCard({ habit, date }: { habit: TodayHabit; date: LocalDate 
         {habit.type === 'TOGGLE' ? (
           <ToggleControl habit={habit} date={date} />
         ) : (
-          <CoreIcon icon={habit.core.icon} color={habit.core.color} size="lg" />
+          <CoreIcon
+            icon={habit.core.icon}
+            color={habit.core.color}
+            size="lg"
+            className="rounded-full"
+          />
         )}
         <div className="min-w-0 flex-1">
           <h3 id={titleId} className="truncate text-[0.9375rem] font-semibold">
             {habit.name}
           </h3>
-          <p className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-            <span className="truncate">{habit.core.name}</span>
-            {habit.week && <WeekDots hits={habit.week.hits} quota={habit.week.quota} />}
+          <p className="truncate text-sm text-muted-foreground">
+            {habit.core.name}
+            {habit.week && ` · ${habit.week.hits} of ${habit.week.quota} this week`}
           </p>
         </div>
         {habit.currentStreak > 0 && (
@@ -380,26 +385,5 @@ function Bar({ progress }: { progress: number }) {
         style={{ width: `${Math.round(progress * 100)}%` }}
       />
     </div>
-  );
-}
-
-/** "2 / 3 this week" as dots. */
-function WeekDots({ hits, quota }: { hits: number; quota: number }) {
-  return (
-    <span className="flex shrink-0 items-center gap-1" aria-label={`${hits} of ${quota} this week`}>
-      {Array.from({ length: quota }, (_, index) => (
-        <span
-          key={index}
-          aria-hidden="true"
-          className={cn(
-            'size-1.5 rounded-full',
-            index < hits ? 'bg-foreground' : 'bg-foreground/15',
-          )}
-        />
-      ))}
-      <span aria-hidden="true" className="tabular-nums">
-        {hits} / {quota}
-      </span>
-    </span>
   );
 }

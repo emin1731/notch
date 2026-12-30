@@ -47,17 +47,20 @@ describe('Today', () => {
     renderApp('/today');
 
     await card('Vitamins');
+    await screen.findByRole('heading', { name: 'To do this month' });
+    // The groups, then the side column's cards (no week card: the calendar has no habits here).
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Morning',
       'Evening',
       'Anytime',
       'This week',
+      'To do this month',
     ]);
     expect(ring()).toHaveAttribute('aria-valuenow', '0');
     expect(screen.getByText('Fresh day. Start with the easiest one.')).toBeInTheDocument();
     expect(within(await card('Vitamins')).getByLabelText('2-day streak')).toBeInTheDocument();
     const thisWeek = screen.getByRole('region', { name: 'This week' });
-    expect(within(thisWeek).getByLabelText('1 of 3 this week')).toBeInTheDocument();
+    expect(within(await card('Gym')).getByText('Health · 1 of 3 this week')).toBeInTheDocument();
     // A met quota folds away but stays there.
     expect(within(thisWeek).getByText('Done for the week (1)')).toBeInTheDocument();
   });

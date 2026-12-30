@@ -36,8 +36,8 @@ export function apiError(
 }
 
 /**
- * `/auth/me` answers with this user. Today answers with an empty day, since every login lands
- * there; tests about Today register their own.
+ * `/auth/me` answers with this user. Today answers with an empty day (and no week, notes or to-dos),
+ * since every login lands there; tests about Today register their own.
  */
 export function signedIn(user: UserDto = testUser): void {
   setCsrfCookie();
@@ -51,6 +51,16 @@ export function signedIn(user: UserDto = testUser): void {
         weeklyQuota: [],
       }),
     ),
+    http.get(`${API}/calendar`, ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      return HttpResponse.json({
+        from: params.get('from'),
+        to: params.get('to'),
+        habits: [],
+        notes: [],
+      });
+    }),
+    http.get(`${API}/todos`, () => HttpResponse.json([])),
   );
 }
 
