@@ -40,6 +40,7 @@ const FORM_MESSAGES: Partial<Record<ApiErrorCode, string>> = {
   CORE_NOT_FOUND: 'That core no longer exists.',
   HABIT_NOT_FOUND: 'That habit no longer exists.',
   HABIT_ARCHIVED: 'This habit is archived. Unarchive it first.',
+  TODO_NOT_FOUND: 'That item no longer exists.',
 };
 
 export const FALLBACK_FORM_MESSAGE = 'Something went wrong. Try again in a moment.';
@@ -67,6 +68,15 @@ function validationIssues(details: Record<string, unknown> | undefined): Validat
       typeof (issue as ValidationIssue).path === 'string' &&
       typeof (issue as ValidationIssue).message === 'string',
   );
+}
+
+/**
+ * The first validation issue's words (the API's own, as forms show them per field), or
+ * `apiErrorMessage` for anything else.
+ */
+export function issueMessage(error: unknown): string {
+  const [issue] = isApiError(error, 'VALIDATION_FAILED') ? validationIssues(error.details) : [];
+  return issue?.message ?? apiErrorMessage(error);
 }
 
 export interface ServerErrorMapping<T extends FieldValues> {

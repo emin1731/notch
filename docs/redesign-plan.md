@@ -238,37 +238,50 @@ R1–R3 are independent of the UI and can go in one backend PR. R5 carries most 
 
 **Goal:** the Logs mockup: a month on one screen, editable for the last 7 days.
 
-- [ ] **Routing and the pager:**
+- [x] **Routing and the pager:**
   - `/logs?month=YYYY-MM`, defaulting to the current month. A bad or out-of-bounds month (Decide 3) redirects to the current one.
   - `‹ December 2026 ›` reuses `DateNavigator`'s look. Next is disabled after next month, and previous before the first habit's month.
   - Remove the range control and `useStatsOverview` from Logs.
-- [ ] **Month grid** (rewrite `features/logs/DayGrid.tsx` as `MonthGrid.tsx`):
+- [x] **Month grid** (rewrite `features/logs/DayGrid.tsx` as `MonthGrid.tsx`):
   - One row per day, 1 to the end of the month. The day column shows the weekday letter and the number.
   - A border under every Sunday. Today's row is highlighted, and future rows are dimmed and empty.
   - Habit columns use rotated header names that link to the habit page, with the full name in a `title`/tooltip.
   - The table semantics stay (caption, `scope`, row headers), and the header row and day column are sticky.
-- [ ] **Note column** (`NoteCell.tsx`):
+- [x] **Note column** (`NoteCell.tsx`):
   - Shows the note, cut to one line. Today's empty note shows "Add a note…".
   - Click or Enter edits it in place with the same input and rules as Today's note bar. Any date per Decide 1. Optimistic, and it shares the calendar cache.
-- [ ] **Editing a mark** (`MarkCell.tsx`):
+- [x] **Editing a mark** (`MarkCell.tsx`):
   - A cell is a button only inside `[earliestDate(today), today]`, on or after the habit's start, and when the habit isn't archived. Other cells are plain marks, and a tooltip says "Older days are locked".
   - **Toggle habits:** a click flips done/not done.
   - **Count and duration habits:** a small popover with the value in the habit's terms (minutes for durations), saved on Enter. Extract `LogInput` from `HabitPage.tsx` into a shared component and reuse it.
   - Writes go through the existing `PUT`/`DELETE /habits/:id/logs/:date`, then invalidate per `invalidate.logWrite`. A failure toasts and the mark goes back.
   - Logging on a day that isn't due is allowed (it becomes a bonus), as the API already allows.
-- [ ] **Side column:**
+- [x] **Side column:**
   - "To do in {Month}" (`TodoList.tsx`): every item, done ones struck through, inline "+ Add item", and rename and delete from each item's menu.
   - The "Editing" help card with the fixed copy.
   - The legend sits above the grid (`<MarkLegend>`).
-- [ ] **"Show archived" switch:** keep it (Decide 4), using `CalendarHabit.archived`.
-- [ ] **Phones:** Decide 6. Check that the pinned columns, the sideways scroll and the popover all work on a 360 px screen with touch.
-- [ ] **Tests:**
+- [x] **"Show archived" switch:** keep it (Decide 4), using `CalendarHabit.archived`.
+- [x] **Phones:** Decide 6. Check that the pinned columns, the sideways scroll and the popover all work on a 360 px screen with touch.
+- [x] **Tests:**
   - Component: month boundaries (28/30/31 days, a month starting on Sunday), Sunday rules, today's row, future rows empty, the pager bounds and URL.
   - Editing: a toggle flips, a count goes through the popover, a locked day isn't a button, an archived habit is read-only, a failed save reverts.
   - Note edit, to-do add/tick/rename/delete, and the archived switch.
   - Update `LogsPage.test.tsx`; the current newest-first tests go.
 
 **Done when:** Logs matches the mockup, every editable mark and note can be changed by keyboard and touch, and its tests pass.
+
+**Done, 2026-12-30:**
+- **Backend clean-up from R3:** `habits` is gone from `GET /stats/overview` and `StatsOverviewDto` (and so is `OverviewHabitDays`), along with the stats e2e "day by day" test. The calendar e2e covers that check now.
+- **Files:**
+  - `features/logs/`: `LogsPage.tsx` (month routing, pager, side column), `MonthGrid.tsx`, `NoteCell.tsx`, `MarkCell.tsx`, `logs-model.ts` (`monthBounds`, `monthParam`, `isEditableDay`). The old `DayGrid.tsx` is gone.
+  - `features/todos/TodoList.tsx`: tick, add (Enter keeps the field open for the next item), rename and delete from each item's menu. The monthly-limit message comes through the new `issueMessage` helper in `lib/forms.ts`.
+- **Shared with Today:**
+  - `LogInput` moved from the habit page to `components/LogInput.tsx`, now with `autoFocus`.
+  - `useNoteDraft` (`features/calendar/use-note-draft.ts`) backs both the note bar and the note cells.
+  - `useSetDay` (`features/calendar/hooks.ts`) moves the mark at once. A failure toasts, and the refetch puts it back.
+- **New colour token:** `--highlight` (`bg-highlight`) for today's row. It's solid, so the pinned day and note columns cover what scrolls under them on phones.
+- **Header:** none is pinned while the page scrolls. The table scrolls sideways inside its card, which rules out a pinned header, and the mockup shows the whole month anyway.
+- **Fixed while testing:** `?month=soon` crashed the page while the habits were still loading. A bad month now goes straight back to this one.
 
 ---
 

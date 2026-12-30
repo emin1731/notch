@@ -1,6 +1,6 @@
 import { type LocalDate, NOTE_MAX_LENGTH } from '@notch/shared';
-import { useId, useState } from 'react';
-import { useSaveNote } from '@/features/calendar/hooks';
+import { useId } from 'react';
+import { useNoteDraft } from '@/features/calendar/use-note-draft';
 import { useIsMobile } from '@/lib/use-is-mobile';
 import { cn } from '@/lib/utils';
 
@@ -13,21 +13,8 @@ const COUNT_FROM = NOTE_MAX_LENGTH - 40;
  */
 export function NoteBar({ date, note }: { date: LocalDate; note: string | undefined }) {
   const inputId = useId();
-  const save = useSaveNote();
   const mobile = useIsMobile();
-  const saved = note ?? '';
-  // Restart the field whenever the saved note (or the day) changes underneath it.
-  const [draft, setDraft] = useState({ for: `${date}:${saved}`, text: saved });
-  if (draft.for !== `${date}:${saved}`) {
-    setDraft({ for: `${date}:${saved}`, text: saved });
-  }
-
-  const commit = () => {
-    const text = draft.text.trim();
-    if (text !== saved) {
-      save.mutate({ date, text });
-    }
-  };
+  const draft = useNoteDraft(date, note ?? '');
   const left = NOTE_MAX_LENGTH - draft.text.length;
 
   return (
@@ -46,13 +33,13 @@ export function NoteBar({ date, note }: { date: LocalDate; note: string | undefi
             ? 'Anything about today?'
             : 'Anything about today? It shows next to the date in Logs.'
         }
-        onChange={(event) => setDraft({ ...draft, text: event.target.value })}
-        onBlur={commit}
+        onChange={(event) => draft.setText(event.target.value)}
+        onBlur={draft.commit}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
             event.currentTarget.blur();
           } else if (event.key === 'Escape') {
-            setDraft({ ...draft, text: saved });
+            draft.revert();
           }
         }}
         className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"

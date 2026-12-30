@@ -103,14 +103,6 @@ export class StatsService {
       daily: dailySeries(counted, dates),
       cores: coreRows,
       topStreaks,
-      habits: counted.map(({ habit, history, window }) => ({
-        habitId: habit.id,
-        name: habit.name,
-        type: habit.type,
-        unit: habit.unit,
-        scheduleType: habit.scheduleType,
-        days: buildHeatmap(history, window, habit.targetValue),
-      })),
     };
   }
 

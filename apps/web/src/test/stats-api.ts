@@ -18,7 +18,6 @@ export function statsOverview(fields: Partial<StatsOverviewDto> = {}): StatsOver
     daily: [],
     cores: [],
     topStreaks: [],
-    habits: [],
     ...fields,
   };
 }
