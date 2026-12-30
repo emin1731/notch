@@ -1,4 +1,6 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
+import { logInViaApi, seedDemoUser } from './support/seed';
 import { registerViaApi } from './support/users';
 
 async function api(page: Page, path: string, data: unknown) {
@@ -82,4 +84,45 @@ test('log every type, keep a running timer across a reload, and backfill yesterd
   await expect(vitamins.getByLabel('2-day streak')).toBeVisible();
 
   expect(errors).toEqual([]);
+});
+
+test('the day’s note, the week at a glance and this month’s to-dos', async ({ page }) => {
+  await logInViaApi(page.request, seedDemoUser());
+  await page.goto('/today');
+
+  await page.getByRole('textbox', { name: 'Note' }).fill('Long day, worth it');
+  await page.keyboard.press('Enter');
+
+  const week = page.getByRole('region', { name: 'This week, day by day' });
+  await expect(week.getByRole('row', { name: /^Cold shower/ })).toBeVisible();
+  await expect(week.getByRole('link', { name: /^Open / })).toHaveAttribute(
+    'href',
+    /\/logs\?month=/,
+  );
+
+  const todos = page.getByRole('region', { name: 'To do this month' });
+  await todos.getByRole('checkbox', { name: 'Finish current book' }).click();
+  await expect(todos.getByRole('checkbox', { name: 'Finish current book' })).toBeChecked();
+
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Note' })).toHaveValue('Long day, worth it');
+  // Done now, so it's left off the card; the full list on Logs has it struck through.
+  await expect(todos.getByRole('checkbox', { name: 'Finish current book' })).toBeHidden();
+  await page.goto('/logs');
+  await expect(
+    page
+      .getByRole('region', { name: /^To do in / })
+      .getByRole('checkbox', { name: 'Finish current book' }),
+  ).toBeChecked();
+});
+
+test('Today passes axe’s WCAG A and AA checks, in light and dark', async ({ page }) => {
+  await logInViaApi(page.request, seedDemoUser());
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto('/today');
+    await expect(page.getByRole('region', { name: 'This week, day by day' })).toBeVisible();
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(results.violations, colorScheme).toEqual([]);
+  }
 });

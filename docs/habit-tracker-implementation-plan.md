@@ -37,7 +37,9 @@
 | Structure | Cores → Habits; every habit belongs to one core |
 | Habits | Three types (toggle, count, duration); three schedules (daily or every N days, specific days, X times per week); time-of-day grouping; archive/delete; reorder |
 | Logging | One-click toggle, +/− counter, duration timer or manual minutes; partial progress; backfill up to 7 days |
-| Today screen | Habits grouped by time of day, progress per habit, daily completion %, weekly quota for times-per-week habits, streaks |
+| Today screen | A note for the day, habits grouped by time of day, progress per habit, daily completion %, weekly quota for times-per-week habits, streaks; a week card (every habit × Mon–Sun as marks) and this month's open to-dos |
+| Logs | A month view: one row per day, one column per habit as marks, plus the day's note; marks in the backfill window are editable; the month's to-do list beside it |
+| Notes and to-dos | One line of note per day, on any date; a checklist per calendar month (up to 50 items, no carry-over) |
 | Stats | Overall and per-core completion, daily completion, top streaks, per-habit heatmap and totals |
 | Tone | "Firm but friendly" copy throughout |
 
@@ -135,6 +137,33 @@ For stats over arbitrary ranges, the same logic applies per day (`DAILY`, `SPECI
 | Archive habit | Hidden from Today, kept in stats history |
 | Delete habit | Permanently deletes the habit, its logs and its target changes (confirmation required) |
 
+### 2.8 Day notes
+
+- One line per user per day (`unique(userId, date)`), on **any** date, past or future. Notes aren't logging: the backfill window doesn't apply, and they never count in stats or streaks.
+- Text is trimmed, 1–200 characters (`NOTE_MAX_LENGTH`). Clearing a note deletes it.
+
+### 2.9 Monthly to-dos
+
+- A checklist per calendar month, kept in the order the items were added. Done items stay in place (struck through in the UI).
+- Nothing carries over: an item belongs to its month for good, and an edit never moves it to another one.
+- Titles are trimmed, 1–120 characters. At most 50 items a month (`LIMITS.todosPerMonth`); the 51st is refused with `400 VALIDATION_FAILED` ("At most 50 items a month", on `title`).
+- Ticking an item twice keeps the first `doneAt`.
+
+### 2.10 Marks
+
+Logs and Today's week card show each habit's day as a **mark** (the habit page's "Last 14 days" list uses the same ones):
+
+| Mark | Meaning |
+|---|---|
+| ✕ | Done (a hit) |
+| ╱ | Partly: something logged, below the target |
+| • | Missed: a due past day with nothing logged |
+| dashed ○ | Still open today |
+| ⊗ | Bonus: logged on a day that wasn't due |
+| blank | Not due, not tracked (before the start date or after archiving), or still to come |
+
+A times-per-week habit is never "missed" (or "still open"): its empty days are blank, since any day of the week can count.
+
 ---
 
 ## 3. Architecture and tech stack
@@ -229,7 +258,10 @@ notch/
 │   │   │       ├── habits/
 │   │   │       ├── logs/
 │   │   │       ├── today/
-│   │   │       └── stats/
+│   │   │       ├── stats/
+│   │   │       ├── notes/
+│   │   │       ├── todos/
+│   │   │       └── calendar/
 │   │   ├── scripts/              # CLI: create user, set password
 │   │   └── test/                 # e2e tests
 │   └── web/                      # Vite + React
@@ -243,6 +275,9 @@ notch/
 │       │   │   ├── auth/
 │       │   │   ├── onboarding/
 │       │   │   ├── today/
+│       │   │   ├── logs/
+│       │   │   ├── calendar/         # marks, shared by Logs and Today's week card
+│       │   │   ├── todos/
 │       │   │   ├── cores/
 │       │   │   ├── habits/
 │       │   │   ├── stats/
@@ -304,6 +339,8 @@ model User {
   habits         Habit[]
   logs           HabitLog[]
   sessions       Session[]
+  notes          DayNote[]
+  todos          TodoItem[]
 }
 
 model Session {
@@ -397,7 +434,37 @@ model TargetChange {                           // one row per edit of a habit's 
 
   @@index([habitId, effectiveFrom])
 }
+
+model DayNote {                                // one line per user per day, on any date
+  id         String   @id @default(uuid())
+  userId     String
+  date       DateTime @db.Date                 // user-local calendar date
+  text       String                            // trimmed, 1–200 characters
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+}
+
+model TodoItem {                               // a monthly checklist item
+  id         String    @id @default(uuid())
+  userId     String
+  month      DateTime  @db.Date                // the month's first day
+  title      String                            // trimmed, 1–120 characters
+  doneAt     DateTime?
+  sortOrder  Int       @default(0)             // order added
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, month])
+}
 ```
+
+`DayNote` and `TodoItem` arrive together in the migration `20261230120000_notes_and_todos`.
 
 ### 5.2 Database-level rules not expressible in Prisma
 
@@ -434,7 +501,7 @@ Instants are `DateTime @db.Timestamptz(3)`. `@db.Date` columns hold a **user-loc
 - **`@CurrentUser()` decorator:** returns `{ id, username, timezone }`, loaded by `SessionGuard` together with the session in one query, so the timezone is always current.
 - **Ownership:** every service method takes `userId` and scopes every query with `where: { userId }` (or via the parent's `userId`). A record owned by another user returns **404**, never 403, so ids can't be probed. A malformed id is a 404 too.
 - **Validation:** `ZodValidationPipe` with schemas imported from `@notch/shared`.
-- **Errors:** a global exception filter returns `{ statusCode, code, message, details? }`. `code` is a stable string the client can switch on, for example `CORE_NOT_FOUND`, `HABIT_NOT_FOUND`, `CORE_ARCHIVED`, `BACKFILL_OUT_OF_RANGE`, `CORE_NOT_EMPTY`, `USERNAME_TAKEN`, `INVALID_CREDENTIALS`, `INVALID_INVITE_CODE`, `REGISTRATION_CLOSED`, `UNAUTHENTICATED`, `CSRF_INVALID`.
+- **Errors:** a global exception filter returns `{ statusCode, code, message, details? }`. `code` is a stable string the client can switch on, for example `CORE_NOT_FOUND`, `HABIT_NOT_FOUND`, `TODO_NOT_FOUND`, `CORE_ARCHIVED`, `BACKFILL_OUT_OF_RANGE`, `CORE_NOT_EMPTY`, `USERNAME_TAKEN`, `INVALID_CREDENTIALS`, `INVALID_INVITE_CODE`, `REGISTRATION_CLOSED`, `UNAUTHENTICATED`, `CSRF_INVALID`.
 - **Transactions:** any operation touching more than one table uses `prisma.$transaction`. This includes: core archive plus its habits, log write plus longest-streak update, and a habit edit plus its target change.
 - **Config:** env validated at boot by a zod schema. The app refuses to start if a value is missing.
 
@@ -449,6 +516,9 @@ Instants are `DateTime @db.Timestamptz(3)`. `@db.Date` columns hold a **user-loc
 | `logs` | upsert, increment, delete, backfill rules, longest-streak recompute |
 | `today` | aggregated read model for the Today screen |
 | `stats` | overview and per-habit statistics |
+| `notes` | one note per day: upsert and delete (read through `calendar`) |
+| `todos` | monthly to-dos: list, add, rename, tick, delete |
+| `calendar` | habits day by day plus the notes for a date range (Logs' month, Today's week) |
 
 ### 6.3 REST API
 
@@ -528,7 +598,7 @@ A wrong `currentPassword` or `password` returns **403** `INVALID_CREDENTIALS`, n
 | POST | `/habits/:id/logs/:date/increment` | `{ delta }` | counter buttons, timer stop; atomic `value = LEAST(GREATEST(value + delta, 0), cap)`; reaching `0` deletes the log |
 | DELETE | `/habits/:id/logs/:date` | — | idempotent |
 
-`GET` takes an optional `from`/`to` (at most 366 days; the default is the 30 days up to the local today). Every write returns 200 with the result below. A date outside the window is `400 BACKFILL_OUT_OF_RANGE` with `details: { earliest, latest }`.
+`GET` takes an optional `from`/`to` (at most 366 days; the default is the 30 days up to the local today). An invalid date or a `from` after `to` is a `400 VALIDATION_FAILED`. Every write returns 200 with the result below. A date outside the window is `400 BACKFILL_OUT_OF_RANGE` with `details: { earliest, latest }`.
 
 Every log write runs these steps in order:
 
@@ -594,6 +664,40 @@ Overview response: `{ range, from, to, overallRate, daily: [{ date, rate }], cor
 Per-habit response: `{ habitId, range, from, to, rate, hits, occurrences, currentStreak, longestStreak, totalValue, heatmap }`. `from`/`to` are the habit's window inside the range. `totalValue` sums everything logged (total minutes or pages), bonus logs included. `heatmap` is `[{ date, value, target, hit, scheduled }]` for every day of the window, each day's `target` read from the change history.
 
 For the MVP, stats are computed on request from the full history, in three queries (habits, logs, target changes). With an index on `(userId, date)`, a year of data for ~20 habits is about 7k rows, which is fast. Add caching only if profiling shows a need.
+
+The overview has no per-habit, day-by-day list: Logs and Today's week card read `/calendar` instead.
+
+#### Notes
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| PUT | `/notes/:date` | `{ text }` | upsert, any date (past or future); text trimmed, 1–200 chars; returns 200 `DayNoteDto { date, text }` |
+| DELETE | `/notes/:date` | — | 204; idempotent |
+
+There is no list route: notes are read through `GET /calendar`. `:date` is validated by the same `DateParam` pipe as the log routes (a malformed date is a 400).
+
+#### To-dos
+
+| Method | Path | Body / query | Notes |
+|---|---|---|---|
+| GET | `/todos?month=YYYY-MM` | — | the month's items in the order added, done ones included |
+| POST | `/todos` | `{ month, title }` | 201; appended at the end. The 51st item of a month is `400 VALIDATION_FAILED` ("At most 50 items a month", on `title`) |
+| PATCH | `/todos/:id` | `{ title?, done? }` | strict, at least one field; never moves the item to another month. Ticking again keeps the first `doneAt` |
+| DELETE | `/todos/:id` | — | 204 |
+
+`TodoDto`: `{ id, month, title, done, createdAt }`. Another user's or an unknown id is `404 TODO_NOT_FOUND`.
+
+#### Calendar
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/calendar?from=&to=` | both required (`YYYY-MM-DD`), `from` ≤ `to`, at most 62 days (`CALENDAR_MAX_DAYS`); otherwise `400 VALIDATION_FAILED` |
+
+Response: `{ from, to, habits: CalendarHabit[], notes: DayNoteDto[] }`, where `CalendarHabit` is `{ habitId, name, type, unit, scheduleType, startDate, archived, days: HeatmapDay[] }`.
+
+- `habits` lists every habit active at some point in the range (started by `to`, not archived before `from`), in habit order. Archived ones are included and flagged; the client decides whether to show them.
+- `days` come from the same heatmap builder as the per-habit stats, over the habit's window clipped to today, so future dates have no days. A range wholly in the future still lists its habits with empty `days`, so a future month on Logs keeps its columns.
+- `notes` are the range's notes, oldest first.
 
 ### 6.4 Authentication
 
@@ -666,6 +770,7 @@ Browser (SPA)                         NestJS (same origin)                    Po
 | `/onboarding` | Multi-step onboarding | auth, not onboarded |
 | `/` → `/today` | Today | auth + onboarded |
 | `/today?date=` | Today for a past date (backfill) | auth + onboarded |
+| `/logs?month=YYYY-MM` | Logs: a month of marks, notes and to-dos (this month by default; a malformed month, or one outside the pager's range, redirects to this month) | auth + onboarded |
 | `/cores` | Cores and their habits | auth + onboarded |
 | `/habits/:habitId` | Habit detail and stats | auth + onboarded |
 | `/habits/:habitId/edit` | Edit habit (the only habit form page; new habits are created in a dialog) | auth + onboarded |
@@ -674,7 +779,7 @@ Browser (SPA)                         NestJS (same origin)                    Po
 
 **Layout:**
 
-- **Desktop:** a left sidebar with Today, Cores, Stats and Settings, plus a main content area.
+- **Desktop:** navigation with Today, Logs, Cores, Stats and Settings, plus a main content area.
 - **Narrow screens:** a bottom tab bar. It's a web app, but people will open it on phones.
 - **`RequireAuth`:** while auth is `loading` it renders nothing, so the login screen doesn't flash. When `anonymous` it redirects to `/login` with `state.from`, and after logging in the user returns to the page they asked for. The guest-only guard on `/login` and `/register` does that redirect as soon as `['me']` holds a user, and the link between the two pages carries `state.from` along.
 - **`RequireOnboarded`:** redirects to `/onboarding` while `onboardedAt` is null.
@@ -693,14 +798,17 @@ Browser (SPA)                         NestJS (same origin)                    Po
   - `login` and `register` put the returned user straight into the `['me']` cache, so no extra `/auth/me` call is needed.
   - `logout` calls the endpoint (a failure still logs this browser out), then clears `['me']` **and every other cached query**, so the next user never sees the previous user's data. After a logout the login page has no `from`, so the next login (maybe someone else's) lands on Today.
   - A 401 on any request while authenticated means the session expired: clear the cache, set `['me']` to `null`, and show a "Your session ended. Log in again." toast.
-- **Query keys** are defined centrally in `lib/query-keys.ts`, e.g. `['me']`, `['today', date]`, `['habits', filters]`, `['habit', id]`, `['cores']`, `['stats', 'overview', range]`, `['stats', 'habit', id, range]`.
+- **Query keys** are defined centrally in `lib/query-keys.ts`, e.g. `['me']`, `['today', date]`, `['habits', filters]`, `['habit', id]`, `['cores']`, `['stats', 'overview', range]`, `['stats', 'habit', id, range]`, `['calendar', from, to]`, `['todos', month]`.
 - **Invalidation map** (after a mutation succeeds):
 
 | Mutation | Invalidate |
 |---|---|
-| log write | `today` (every cached day: streaks and the week's hits run across days), `habit/:id`, `stats` |
-| habit create/edit/archive/delete | `habits`, `today`, `cores` |
-| core CRUD/order | `cores`, `today` |
+| log write | `today` (every cached day: streaks and the week's hits run across days), `habit/:id`, `stats`, `calendar` |
+| habit create/edit/archive/delete | `habits`, `today`, `cores`, `stats`, `calendar` |
+| habit order | `habits`, `today`, `stats`, `calendar` |
+| core CRUD/order | `cores`, `today` (a core archive also `calendar`) |
+| note write | none: written straight into every cached `calendar` range holding that date (refetched on error) |
+| to-do write | the month's `todos` (the cache is updated first) |
 
 ### 7.3 Optimistic logging
 
@@ -736,8 +844,7 @@ Two steps with a progress indicator. State is held locally and submitted at the 
 
 - **Header:**
   - The date, with ‹ › arrows to navigate back up to 6 days. Past dates show a "Past day" pill and a "Back to today" button.
-  - A circular **day progress** ring showing `dayProgress`.
-  - A one-line message based on progress (see section 14).
+- **Note bar** under the title: a "Note" label and one line for the shown day's note. It saves on Enter or blur, Escape reverts, and clearing it deletes the note. Placeholder: "Anything about today? It shows next to the date in Logs." ("Anything about today?" on phones).
 - **Time-of-day groups** (Morning, Afternoon, Evening, Anytime): empty groups are hidden, and habits are ordered by `sortOrder`.
 - **Habit card**, depending on type:
   - **Toggle:** a large circular check button. Tapping toggles it.
@@ -745,9 +852,27 @@ Two steps with a progress indicator. State is held locally and submitted at the 
   - **Duration:** `value / target` in minutes, a ▶ start / ■ stop button, a "+ add time" button (opens a minutes input), and a progress bar.
   - **Always shown:** a core color stripe and the 🔥 streak count.
   - **Kebab menu:** Edit, View stats, Archive.
-- **"This week" section** for `TIMES_PER_WEEK` habits: shows "2 / 3 this week" dots. Habits whose quota is met collapse into a "Done for the week ✓" row but can still be logged.
+- **"This week" section** for `TIMES_PER_WEEK` habits, after the groups: each card's line reads e.g. "Health · 2 of 3 this week". Habits whose quota is met collapse into a "Done for the week (N)" row but can still be logged.
+- **Side column** (wide screens), beside the habits:
+  - the **progress** card: a circular ring showing `dayProgress` and a one-line message based on it (see section 14);
+  - the **week card**: "This week" with its dates ("Dec 21 – 27"), every non-archived habit × Mon–Sun as marks ([2.10](#210-marks)), the shown day emphasised. Rows link to the habit pages, and the footer "Open December →" goes to `/logs?month=YYYY-MM`. It's read from `/calendar` for the week, and hidden when there are no habits or it failed to load;
+  - the **to-do card**: "To do this month", the month's open items (up to 5) with checkboxes. An item ticked here stays, struck through, until the page is left. Footer "All N items →" to Logs. With none open: "Nothing to do this month." or "All done for this month."
+- **Phones:** the progress first, then the note and the habits, then the week and to-do cards.
 - **Empty state:** "Nothing scheduled today. Enjoy it, or add a habit." Adding a habit opens the habit dialog.
 - **Floating "+ Habit" button:** opens the habit dialog over Today.
+
+#### Logs (`/logs?month=YYYY-MM`)
+
+A month at a glance, from `GET /calendar` for the month and `GET /todos?month=`.
+
+- **Pager:** "‹ December 2026 ›", from the first habit's start month up to next month. Any other or malformed month redirects to this month.
+- **Legend** above the grid: Done, Partly, Missed, Still open today, Bonus, and "Blank = not due" ([2.10](#210-marks)). A **"Show archived"** switch shows archived habits, hidden by default.
+- **Grid:** one row per day, the 1st on top, with the weekday letter and the day number. A rule under every Sunday closes each week; today's row is highlighted; future days are muted and empty. One column per habit, its name rotated and linking to the habit page, then a **Note** column. On phones the day and note columns stay pinned while the habit columns scroll sideways.
+- **Notes** are edited in place in the Note column, on any date (today shows "Add a note…").
+- **Editing marks:** inside the backfill window (today and the 6 days before), on or after the habit's start date, and not archived. A yes/no habit flips on tap; a count or duration opens a small popover field (minutes for durations). The mark changes at once and goes back with a toast if the save fails. Older days, future days and archived habits are read-only.
+- **Side column:**
+  - **"To do in December":** the full list. Tick items, "+ Add item" (the field stays open for the next one), and Rename or Delete from each item's menu. At 50 items the limit message shows.
+  - **"Editing"** help: "Tap a mark from the last 7 days to change it. Older days are locked." and "A line under Sunday closes each week. Weekly habits count Monday to Sunday."
 
 #### Cores (`/cores`)
 
@@ -785,7 +910,7 @@ Validation uses the shared zod schema on the converted payload, so the same erro
 - Range selector: 30d / 90d / 365d, kept in the URL (`?range=90d`).
 - **Heatmap:** calendar grid with columns per week. Cell intensity shows progress, unscheduled days are hollow, and bonus logs get a dot. Hovering shows the date and value.
 - **Totals:** completion rate (hits of due days, or of sessions for a weekly habit), total minutes/units.
-- **Log history:** a list of the last 14 days with inline editing within the backfill window (never before the start date; read-only for an archived habit).
+- **Log history:** a list of the last 14 days, each with its mark ([2.10](#210-marks)), with inline editing within the backfill window (never before the start date; read-only for an archived habit).
 - Each chart has a Chart | Table switch, so its numbers are readable without seeing it.
 
 #### Stats (`/stats`)
@@ -809,15 +934,16 @@ Sections:
 
 ### 7.6 Shared UI components
 
-`HabitCard` (with `ToggleControl`, `CounterControl`, `DurationControl`), `AddHabitDialog`, `ProgressRing`, `ProgressBar`, `StreakBadge`, `CoreChip`, `CorePicker`, `IconPicker`, `ColorPicker`, `WeekdayPicker`, `DurationInput`, `SortableList`, `ConfirmDialog`, `EmptyState`, `Heatmap`, `PageHeader`, `DateNavigator`.
+`HabitCard` (with `ToggleControl`, `CounterControl`, `DurationControl`), `Mark` (and the marks legend), `NoteBar`, `WeekCard`, `TodoCard` / `TodoList`, `AddHabitDialog`, `ProgressRing`, `ProgressBar`, `StreakBadge`, `CoreChip`, `CorePicker`, `IconPicker`, `ColorPicker`, `WeekdayPicker`, `DurationInput`, `SortableList`, `ConfirmDialog`, `EmptyState`, `Heatmap`, `PageHeader`, `DateNavigator`.
 
-**Design language.** A light grey page with borderless white cards (`rounded-3xl`) on it; grey fills (inputs, selects, icon tiles) inside the cards; pill-shaped buttons (`surface` white on the page, `default` black, `secondary` grey inside cards). Section titles sit on the page above their card (`Section`); dashboard cards carry a small muted label instead (`Panel`). Lists use the shadcn `Item` rows: an icon in a grey rounded tile, a title and a muted line, a value or chevron on the right, separators inset past the tile. Everything is monochrome (black progress bars, chart bars and rings); a core's color appears only where it identifies the core: its icon tile, the heatmap and the pickers. Navigation is a top bar (the sections as a pill group, then Settings and the account in one pill), with a floating pill tab bar on phones; detail pages get a "← Back" pill. Dark mode is the same design on a near-black page.
+**Design language.** A light grey page with borderless white cards (`rounded-3xl`, about 18 px with `--radius` at 0.5rem) on it; grey fills (inputs, selects, icon tiles) inside the cards; pill-shaped buttons (`surface` white on the page, `default` black, `secondary` grey inside cards). Section titles sit on the page above their card (`Section`); dashboard cards carry a small muted label instead (`Panel`). Card titles are semibold, in the foreground colour. Lists use the shadcn `Item` rows: an icon in a grey circle (core and habit-type icons are always circles), a title and a muted line, a value or chevron on the right, separators inset past the tile. Everything is monochrome (black progress bars, chart bars and rings); a core's color appears only where it identifies the core: its icon tile, the heatmap and the pickers. Navigation is a top bar (the sections as a pill group, then Settings and the account in one pill), with a floating pill tab bar on phones; detail pages get a "← Back" pill. The selected segment of a segmented control is a solid primary pill everywhere. A solid `--highlight` token marks today's row on Logs. Streak text is orange-700 in light mode, for contrast. Dark mode is the same design on a near-black page (page `oklch(0.145)`, cards `oklch(0.205)`, fills `oklch(0.265)`).
 
 ### 7.7 Accessibility and responsiveness
 
 - All controls are reachable by keyboard. Toggle buttons use `aria-pressed`, and counters have labelled buttons ("Increase pages").
 - Progress is never conveyed by color alone: there's always a number or icon too.
 - Heatmap cells have `aria-label`s, and the chart has a table fallback.
+- Marks differ by shape, not colour, and each cell has an accessible name ("Tue, Dec 22: missed").
 - Light and dark themes via Tailwind's `dark:` and CSS variables (shadcn default). The theme follows the system and can be overridden in settings.
 - Layouts are tested at 360 px, 768 px and 1280 px.
 
@@ -832,12 +958,13 @@ packages/shared/src/
 ├── index.ts
 ├── enums.ts                  # HabitType, ScheduleType, TimeOfDay, ... (string unions + arrays)
 ├── constants.ts              # LIMITS (timesPerWeek: 7, backfillDays: 6, ...), CORE_PRESETS, COLOR_PALETTE, HABIT_TEMPLATES
-├── schemas/                  # zod: auth, user, core, habit, log, query params
-├── types/                    # API response types (TodayResponse, StatsOverview, ...)
+├── schemas/                  # zod: auth, user, core, habit, log, note, todo, calendar, query params
+├── types/                    # API response types (TodayResponse, StatsOverview, DayNoteDto, TodoDto, CalendarDto, ...)
 ├── dates/
 │   ├── local-date.ts         # LocalDate = "YYYY-MM-DD" branded string; parse/format/add
 │   ├── today.ts              # todayIn(tz), nowIn(tz)
-│   └── week.ts               # weekStartOf(date), weekRange, isoWeekday
+│   ├── week.ts               # weekStartOf(date), weekRange, isoWeekday
+│   └── month.ts              # LocalMonth = "YYYY-MM"; monthOf, monthStart, addMonths, monthRange, monthDays
 ├── schedule/
 │   ├── is-scheduled.ts       # isScheduledOn(schedule, date)
 │   └── history.ts            # targetOn(date, changes), scheduleOn(date, changes)
@@ -857,7 +984,7 @@ Getting this wrong causes the subtlest bugs, so the rules are strict:
 
 1. **Weeks are ISO weeks:** Monday to Sunday. There is no user setting for this in the MVP.
 2. **"Today" is always computed from `user.timezone` on the server.** The client sends dates explicitly (`?date=`), and the server validates them against its own computation of today.
-3. **Local calendar dates** (`HabitLog.date`, `startDate`, `effectiveFrom`) are `@db.Date` columns and `"YYYY-MM-DD"` strings in the API. **Instants** (`createdAt`, `archivedAt`) are `timestamptz` and ISO strings.
+3. **Local calendar dates** (`HabitLog.date`, `startDate`, `effectiveFrom`, `DayNote.date`, `TodoItem.month` as the month's first day) are `@db.Date` columns and `"YYYY-MM-DD"` strings in the API. **Instants** (`createdAt`, `archivedAt`) are `timestamptz` and ISO strings.
 4. **All date math uses luxon with an explicit zone**, through the shared helpers. A lint rule (`no-restricted-syntax`) forbids `new Date()` and `Date.now()` in `packages/shared/src/{progress,schedule}`. Callers pass `now` in, which also makes the functions testable.
 5. **Timezone change:**
    - The new timezone applies from the next request.
@@ -876,7 +1003,7 @@ Getting this wrong causes the subtlest bugs, so the rules are strict:
 - **Headers:** `helmet` defaults, including a strict CSP for the SPA (served by the same NestJS app).
 - **Throttling:** login and register only (10 per minute per IP). No global limit; this is a personal tool.
 - **Registration:** invite code + `MAX_USERS` cap. Nobody can sign up without the code.
-- **Input limits:** string lengths are capped in zod (names 80, descriptions 1,000). Arrays are capped (order arrays 200). The JSON body limit is 100 kB.
+- **Input limits:** string lengths are capped in zod (names 80, descriptions 1,000, day notes 200, to-do titles 120), and a month holds at most 50 to-dos. Arrays are capped (order arrays 200). The JSON body limit is 100 kB.
 - **Account deletion:** cascades and is irreversible. It requires the password.
 - **Secrets:** come from env only. `.env.example` is committed and `.env` is gitignored.
 
@@ -888,7 +1015,7 @@ Getting this wrong causes the subtlest bugs, so the rules are strict:
 |---|---|---|
 | Shared domain logic | Vitest | **Highest priority.** Table-driven tests for schedules, schedule and target history (`scheduleOn`, `targetOn`), weekly rate, streaks, DST weeks, and backfill across a target change |
 | API services | Vitest | Services with a real test database (Testcontainers) rather than mocked Prisma |
-| API e2e | Vitest + Supertest | Auth flow (invite code, max users, same 401 for unknown user and wrong password, session expiry, logout and logout-all, CSRF rejected without or with a stale token), ownership isolation, log write → streak update, habit edits → target changes (same-day folding) |
+| API e2e | Vitest + Supertest | Auth flow (invite code, max users, same 401 for unknown user and wrong password, session expiry, logout and logout-all, CSRF rejected without or with a stale token), ownership isolation, log write → streak update, habit edits → target changes (same-day folding), notes (any date, trimmed, validated), to-dos (order added, done items keep their place, the 50-a-month limit), calendar (archived habits flagged, future months, the 62-day cap) |
 | Web components | Vitest + RTL | `HabitCard` variants, optimistic update rollback, habit form validation and type/schedule switching |
 | Web e2e | Playwright | Golden paths (below) against the real API and database |
 
@@ -906,8 +1033,12 @@ Getting this wrong causes the subtlest bugs, so the rules are strict:
 1. Register → onboarding (2 cores, 3 habits) → lands on Today.
 2. Log a toggle, a count via the `+` button, and a duration via start/stop; reload; the values persist and the day progress is correct.
 3. Backfill yesterday; the streak updates.
+4. Today: write the day's note, see the week card, and tick a to-do.
+5. Logs, the month: page through it, write a note, keep a to-do and change yesterday.
 
-Seed script (`pnpm --filter @notch/api seed [--timezone=…] [--username=…]`): creates a demo user with 8 weeks of realistic logs. It's used for local development.
+Today and Logs also pass axe's WCAG A and AA checks, in light and dark.
+
+Seed script (`pnpm --filter @notch/api seed [--timezone=…] [--username=…]`): creates a demo user with 8 weeks of realistic logs, four day notes (one in the future) and five to-dos for the current month, two of them done. It's used for local development.
 
 **Playwright setup** (`apps/web/playwright.config.ts`, `pnpm test:e2e`): the built API serves the built web app on port 3100, one origin under the production CSP, as in production. Each run drops and recreates a `notch_e2e` database (on the compose Postgres locally, a service container in CI) and applies the migrations. Each spec registers its own users (through the UI, or `registerViaApi` in `e2e/support/users.ts`), so specs don't depend on each other or on order. The e2e API raises `MAX_USERS` and `AUTH_THROTTLE_LIMIT`.
 
@@ -1076,6 +1207,13 @@ Each phase ends in a working, demo-able state. Shared-package logic for a phase 
 | Interval edit note | "The new rhythm starts today. Past days keep the old one." |
 | Too many habits (onboarding) | "Starting small makes it stick. You can add more anytime." |
 | Error saving | "Couldn't save that. Check your connection and try again." |
+| Note bar (Today) | "Anything about today? It shows next to the date in Logs." ("Anything about today?" on phones) |
+| Note cell (Logs, empty) | "Add a note…" |
+| To-do card, empty | "Nothing to do this month." |
+| To-do card, all ticked | "All done for this month." |
+| To-do limit | "At most 50 items a month" |
+| Logs editing help | "Tap a mark from the last 7 days to change it. Older days are locked." |
+| Logs week help | "A line under Sunday closes each week. Weekly habits count Monday to Sunday." |
 
 ---
 

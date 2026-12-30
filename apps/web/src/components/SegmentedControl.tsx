@@ -57,9 +57,8 @@ export function SegmentedControl<T extends string>({
             'hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed',
             'data-[state=checked]:font-medium',
             wrapOnPhone && 'max-sm:h-9 max-sm:rounded-lg',
-            surface
-              ? 'data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground'
-              : 'data-[state=checked]:bg-card data-[state=checked]:text-foreground data-[state=checked]:shadow-sm',
+            // The picked option is a solid pill, as in the top bar, on a page or in a card.
+            'data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
           )}
         >
           {Icon && <Icon className="size-4 shrink-0" aria-hidden="true" />}

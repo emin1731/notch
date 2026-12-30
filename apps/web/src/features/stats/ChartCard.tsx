@@ -39,7 +39,7 @@ export function ChartCard({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 basis-48 flex-col gap-1">
-          <h2 id={titleId} className="text-[0.9375rem] text-muted-foreground">
+          <h2 id={titleId} className="text-[0.9375rem] font-semibold">
             {title}
           </h2>
           {headline}

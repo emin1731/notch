@@ -287,13 +287,13 @@ R1–R3 are independent of the UI and can go in one backend PR. R5 carries most 
 
 ## R6: Restyle, polish, docs
 
-- [ ] Apply the tokens and card style to Cores, Stats, the habit page (its heatmap can use the same marks for the "Last 14 days" list), the habit form, Settings, auth and onboarding. Layouts stay.
-- [ ] Accessibility pass with `@axe-core/playwright` on Today and Logs, including the grid's keyboard order, focus rings on marks, and labels on the rotated headers.
-- [ ] Playwright:
+- [x] Apply the tokens and card style to Cores, Stats, the habit page (its heatmap can use the same marks for the "Last 14 days" list), the habit form, Settings, auth and onboarding. Layouts stay.
+- [x] Accessibility pass with `@axe-core/playwright` on Today and Logs, including the grid's keyboard order, focus rings on marks, and labels on the rotated headers.
+- [x] Playwright:
   - New `e2e/logs.spec.ts`: open the month, page back and forth, write today's note, add and tick a to-do, change yesterday's mark, and check the change on Today.
   - Extend `e2e/today.spec.ts`: note bar, week card, to-do card.
-- [ ] Performance: one calendar request per month and per week view, with no request per cell. Check that a 31 × 15 grid stays smooth when a mark is edited (memoise the rows).
-- [ ] **Docs:**
+- [x] Performance: one calendar request per month and per week view, with no request per cell. Check that a 31 × 15 grid stays smooth when a mark is edited (memoise the rows).
+- [x] **Docs:**
   - [Plan](habit-tracker-implementation-plan.md):
     - 1.1 scope (notes, to-dos, the month view);
     - new rules for notes and to-dos in 2.x;
@@ -305,6 +305,22 @@ R1–R3 are independent of the UI and can go in one backend PR. R5 carries most 
   - [web-sprints.md](web-sprints.md): a one-line pointer to this file.
 
 **Done when:** every page uses the new look, golden paths and axe checks pass, and the docs describe the app as it is.
+
+**Done, 2026-12-30:**
+- **Restyle:** the other pages already used the R0 tokens. The pass fixed what didn't match the new screens:
+  - text inputs lost a shadcn `dark:bg-input/30` that made them nearly invisible on cards;
+  - the selected segment of `SegmentedControl` is a solid primary pill everywhere, not a card-coloured pill that read darker than its track in dark mode;
+  - `Panel` and `ChartCard` titles are semibold foreground, like the new cards;
+  - core icons (`CoreIcon`) and habit-type icons on Cores are circles everywhere;
+  - the habit page's "Last 14 days" rows show the day's mark.
+- **Accessibility:**
+  - `@axe-core/playwright` (~4.14.1) checks Today and Logs against WCAG 2 A/AA in light and dark.
+  - It found one real failure: the streak orange in light was 3.59:1, so it's now orange-700. Dark mode keeps orange-400.
+- **Playwright:**
+  - `e2e/logs.spec.ts` pages back and forth, writes today's note, adds and ticks a to-do, reloads, flips yesterday's mark and checks Today agrees.
+  - `e2e/today.spec.ts` covers the note, the week card and the to-do card. To-do checkboxes are clicked and then checked with `toBeChecked()`, because the optimistic tick waits for an in-flight list fetch to be cancelled.
+- **Performance:** `MonthGrid` holds the one `useSetDay` and memoises its rows (`MonthRow` with a by-object comparison of its days). The optimistic update keeps every unchanged day's object, so one edit redraws one row. The column metadata is kept stable through a JSON key.
+- **Docs:** the plan and the backend architecture doc describe notes, to-dos, the calendar and the new Today and Logs. `web-sprints.md` points here.
 
 ---
 

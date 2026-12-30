@@ -27,6 +27,8 @@ import { EmptyState } from '@/components/EmptyState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Mark } from '@/features/calendar/Mark';
+import { markOf } from '@/features/calendar/mark-model';
 import { useCores } from '@/features/cores/hooks';
 import { Heatmap } from '@/features/stats/Heatmap';
 import { type DayContext, dayStatus } from '@/features/stats/heatmap-model';
@@ -171,7 +173,7 @@ function HabitDetail({ habit }: { habit: HabitDetailDto }) {
           <Fact label="Schedule">{scheduleText(habit)}</Fact>
           <Fact label="Current streak">
             <span className="inline-flex items-center gap-1">
-              <Flame className="size-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
+              <Flame className="size-4 text-orange-700 dark:text-orange-400" aria-hidden="true" />
               {streakText(habit.currentStreak, habit.scheduleType)}
             </span>
           </Fact>
@@ -309,9 +311,13 @@ function LogRow({
 
   return (
     <li className="flex items-center justify-between gap-3 px-1 py-3 text-sm">
-      <div className="min-w-0">
-        <div className="text-[0.9375rem] font-medium">{name}</div>
-        <div className="truncate text-sm text-muted-foreground">{dayStatus(day, context)}</div>
+      <div className="flex min-w-0 items-center gap-3">
+        {/* The same mark as on Logs; the words next to it say it for screen readers. */}
+        <Mark kind={markOf(day, context)} />
+        <div className="min-w-0">
+          <div className="text-[0.9375rem] font-medium">{name}</div>
+          <div className="truncate text-sm text-muted-foreground">{dayStatus(day, context)}</div>
+        </div>
       </div>
       {editable ? (
         <LogInput

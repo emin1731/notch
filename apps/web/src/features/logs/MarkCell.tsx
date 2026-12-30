@@ -2,11 +2,16 @@ import type { CalendarHabit, HeatmapDay, LocalDate } from '@notch/shared';
 import { useState } from 'react';
 import { LogInput } from '@/components/LogInput';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { useSetDay } from '@/features/calendar/hooks';
 import { Mark } from '@/features/calendar/Mark';
 import { markLabel, markOf } from '@/features/calendar/mark-model';
 import { shortDate } from '@/lib/stats-format';
 import { isEditableDay } from './logs-model';
+
+/** A habit's column: everything but its days. */
+export type GridHabit = Omit<CalendarHabit, 'days'>;
+
+/** Saves a day's value (the grid's one `useSetDay`). */
+export type SetDay = (day: { habitId: string; date: LocalDate; value: number }) => void;
 
 const cellButton =
   'mx-auto flex size-7 items-center justify-center rounded-md hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none';
@@ -21,13 +26,14 @@ export function MarkCell({
   date,
   day,
   today,
+  onSet,
 }: {
-  habit: CalendarHabit;
+  habit: GridHabit;
   date: LocalDate;
   day: HeatmapDay | undefined;
   today: LocalDate;
+  onSet: SetDay;
 }) {
-  const setDay = useSetDay();
   const [open, setOpen] = useState(false);
   const context = { habit, weekly: habit.scheduleType === 'TIMES_PER_WEEK', today };
   const kind = markOf(day, context);
@@ -45,7 +51,7 @@ export function MarkCell({
         aria-label={label}
         aria-pressed={value > 0}
         className={cellButton}
-        onClick={() => setDay.mutate({ habitId: habit.habitId, date, value: value > 0 ? 0 : 1 })}
+        onClick={() => onSet({ habitId: habit.habitId, date, value: value > 0 ? 0 : 1 })}
       >
         <Mark kind={kind} />
       </button>
@@ -70,7 +76,7 @@ export function MarkCell({
           disabled={false}
           autoFocus
           onSave={(next) => {
-            setDay.mutate({ habitId: habit.habitId, date, value: next });
+            onSet({ habitId: habit.habitId, date, value: next });
             setOpen(false);
           }}
         />

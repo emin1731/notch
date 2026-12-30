@@ -383,6 +383,10 @@ W4 holds most of the web risk: optimistic updates, debounced counters and the ti
 - [x] Every page: Today in two columns on wide screens; Stats as a dashboard (completion as black bars with a big number, "By core" beside it); tile rows in Cores & Goals, Review, Settings and Stats; settings rows with the control on the right
 - [x] Core colors kept only on core icon tiles, the heatmap and the pickers; the streak flame stays orange
 
+## Redesign 2: Today and Logs (December 2026)
+
+Built after launch from two mockups: Today with a day note, a week card and the month's to-dos, and Logs as a month view with editable days and notes. The phases, decisions and what was built are in [redesign-plan.md](redesign-plan.md).
+
 ---
 
 ## W8: Hardening and launch

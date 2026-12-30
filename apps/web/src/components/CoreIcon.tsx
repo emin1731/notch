@@ -4,7 +4,7 @@ import { coreStyle } from '@/lib/core-colors';
 import { coreIcon } from '@/lib/core-icons';
 import { cn } from '@/lib/utils';
 
-/** A core's icon on a tinted tile in its color. */
+/** A core's icon on a tinted circle in its color. */
 export function CoreIcon({
   icon,
   color,
@@ -21,10 +21,10 @@ export function CoreIcon({
       aria-hidden="true"
       style={coreStyle(color)}
       className={cn(
-        'flex shrink-0 items-center justify-center bg-(--core)/12 text-(--core)',
-        size === 'sm' && 'size-7 rounded-lg [&>svg]:size-4',
-        size === 'md' && 'size-10 rounded-xl [&>svg]:size-5',
-        size === 'lg' && 'size-11 rounded-xl [&>svg]:size-5',
+        'flex shrink-0 items-center justify-center rounded-full bg-(--core)/12 text-(--core)',
+        size === 'sm' && 'size-7 [&>svg]:size-4',
+        size === 'md' && 'size-10 [&>svg]:size-5',
+        size === 'lg' && 'size-11 [&>svg]:size-5',
         className,
       )}
     >

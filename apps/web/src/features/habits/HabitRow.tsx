@@ -56,7 +56,7 @@ export function HabitRow({
         to={`/habits/${habit.id}`}
         className="flex min-w-0 flex-1 items-center gap-4 rounded-2xl px-3 py-2.5 transition-colors hover:bg-muted/70 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       >
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-muted">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted">
           <Icon className="size-5" aria-hidden="true" />
         </span>
         <span className="flex min-w-0 flex-col gap-0.5">

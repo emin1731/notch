@@ -148,7 +148,7 @@ function Overview({
                     <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-medium">
                       {entry.name}
                     </span>
-                    <span className="flex items-center gap-1 text-sm font-medium text-orange-600 tabular-nums dark:text-orange-400">
+                    <span className="flex items-center gap-1 text-sm font-medium text-orange-700 tabular-nums dark:text-orange-400">
                       <Flame className="size-4" aria-hidden="true" />
                       {streakText(entry.currentStreak, scheduleOf(entry.habitId) ?? 'DAILY')}
                     </span>

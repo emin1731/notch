@@ -76,7 +76,7 @@ export function Panel({
       className={cn('flex min-w-0 flex-col gap-4 rounded-3xl bg-card p-5 sm:p-7', className)}
     >
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-[0.9375rem] text-muted-foreground">{title}</h2>
+        <h2 className="text-[0.9375rem] font-semibold">{title}</h2>
         {aside && <span className="text-sm text-muted-foreground">{aside}</span>}
       </div>
       {children}

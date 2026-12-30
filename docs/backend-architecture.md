@@ -155,9 +155,9 @@ These are Nest's hooks into the request pipeline. Notch uses each for one clear 
 |---|---|---|---|
 | **Middleware** | First, before Nest routing | — | `helmet`, `cookie-parser`, JSON body parser, the SPA file server ([`setup-app.ts`](../apps/api/src/setup-app.ts)) |
 | **Guard** | Before the handler | "Is this request *allowed*?" | `SessionGuard` (logged in?), `CsrfGuard` (CSRF token valid?), `ThrottlerGuard` (too many tries?) |
-| **Pipe** | On each parameter | "Is this input *valid*, and what is it as a typed value?" | `ZodValidationPipe` (bodies, queries), `IdParamPipe` (UUIDs in the URL) |
+| **Pipe** | On each parameter | "Is this input *valid*, and what is it as a typed value?" | `ZodValidationPipe` (bodies, queries, `:date` segments), `IdParamPipe` (UUIDs in the URL) |
 | **Exception filter** | When anything throws | "What error JSON do we send?" | `AllExceptionsFilter` |
-| **Custom decorator** | — | Sugar | `@Public()`, `@CurrentUser()`, `@CurrentSessionId()`, `@ZodBody()`, `@ZodQuery()`, `@IdParam()` |
+| **Custom decorator** | — | Sugar | `@Public()`, `@CurrentUser()`, `@CurrentSessionId()`, `@ZodBody()`, `@ZodQuery()`, `@IdParam()`, `@DateParam()` |
 
 Guards registered with `APP_GUARD` and the filter registered with `APP_FILTER` apply to **every**
 route automatically. That's the key security property: a new endpoint is protected by default, and
@@ -274,10 +274,13 @@ no CORS, and cookies "just work" ([7.1](#71-the-model-in-one-paragraph)).
 ```
 User ─┬─< Session                     (login sessions; see 7)
       │
-      └─< Core ───< Habit
+      ├─< Core ───< Habit
       │               │
       │               ├─< HabitLog        one row per habit per local date
       │               └─< TargetChange    every edit to a target/schedule
+      │
+      ├─< DayNote                     one line per local date
+      └─< TodoItem                    a monthly checklist item
 
   ─<  means "has many"
 ```
@@ -290,13 +293,16 @@ User ─┬─< Session                     (login sessions; see 7)
 | `Habit` | The thing you do. A type (`TOGGLE`, `COUNT`, `DURATION`), a schedule (`DAILY` every N days, `SPECIFIC_DAYS`, `TIMES_PER_WEEK`), a time of day, and a current target. |
 | `HabitLog` | What you did on a given day. Stores `targetSnapshot`: the target *on that day*, so old progress stays correct after the target changes. |
 | `TargetChange` | History of every edit to a habit's target, weekly count, weekdays or daily interval (`TargetField`: `TARGET_VALUE`, `TIMES_PER_WEEK`, `DAYS_OF_WEEK`, `INTERVAL_DAYS`): the old value, the new value and the date it takes effect. Two edits on the same day fold into one, and an edit that is reverted is removed. |
+| `DayNote` | One line of text (trimmed, 1–200 characters) for a local date, past or future. Unique per user and date. Not logging: no backfill window, never in stats. |
+| `TodoItem` | An item on a month's checklist: `month` (the month's first day), title (1–120 characters), `doneAt` when ticked, and `sortOrder` (the order added). At most 50 a month; nothing carries over. |
 
 ### 6.3 Conventions worth knowing
 
 - **Every row is owned by a user**, either directly (`userId` column) or through its parent
   (a target change through its habit). Every query includes the owner, see [7.9](#79-authorization-you-only-ever-see-your-own-data).
 - **Two kinds of time.** Instants (`createdAt`, `expiresAt`) are `timestamptz`. Calendar dates
-  that belong to the user's local day (`HabitLog.date`, `Habit.startDate`, `TargetChange.effectiveFrom`) are plain
+  that belong to the user's local day (`HabitLog.date`, `Habit.startDate`, `TargetChange.effectiveFrom`,
+  `DayNote.date`, `TodoItem.month`) are plain
   `date` columns, because "Tuesday" in Baku isn't the same instant as "Tuesday" in New York.
   See [10](#10-time-and-timezones).
 - **Deleting a user deletes everything** through `onDelete: Cascade`. A core with habits
@@ -534,7 +540,9 @@ own records. This is enforced in a simple, consistent way:
 - **A test guards this forever.** [`test/ownership.e2e-spec.ts`](../apps/api/test/ownership.e2e-spec.ts)
   has Bob call *every route that takes an id* with Alice's ids and checks he always gets a 404 and
   Alice's data never changes. Another test fails if someone adds a route with an id and forgets to
-  add it to that list.
+  add it to that list. Routes whose parameter isn't another user's record id (`PUT` and
+  `DELETE /notes/:date`, which only ever touch your own note for that date) are listed in a small
+  `NOT_IDS` allowlist instead.
 
 ### 7.10 Account operations
 
@@ -610,6 +618,11 @@ in [`common/pipes/`](../apps/api/src/common/pipes/):
   numbers. The handler receives the clean, typed result.
 - `@IdParam('id', habitNotFound)` checks that a URL id is a UUID, and turns anything else into the
   given 404.
+- `@DateParam()` ([`date-param.ts`](../apps/api/src/common/pipes/date-param.ts)) checks that a
+  `:date` segment is a real `YYYY-MM-DD` date, or returns a 400. The log and note routes share it.
+- **Date ranges** (`from`/`to` on `GET /habits/:id/logs` and `GET /calendar`) are checked inside
+  the zod schema, and only once both dates have parsed: an invalid date is a `400
+  VALIDATION_FAILED`, never a 500.
 
 Some rules span several fields or need the database (e.g. "a habit's start date is at most
 6 days back", which depends on the user's today). Those are checked in the service and reported in the same shape as a zod error via
@@ -642,7 +655,7 @@ Every non-2xx response has the same body, defined in
 | 400 | `VALIDATION_FAILED`, `BACKFILL_OUT_OF_RANGE` |
 | 401 | `UNAUTHENTICATED`, `INVALID_CREDENTIALS` (login) |
 | 403 | `CSRF_INVALID`, `INVALID_INVITE_CODE`, `REGISTRATION_CLOSED`, `INVALID_CREDENTIALS` (re-entered password) |
-| 404 | `CORE_NOT_FOUND`, `HABIT_NOT_FOUND`, … |
+| 404 | `CORE_NOT_FOUND`, `HABIT_NOT_FOUND`, `TODO_NOT_FOUND`, … |
 | 409 | `USERNAME_TAKEN`, `CORE_ARCHIVED`, `CORE_NOT_EMPTY`, `HABIT_ARCHIVED` |
 | 429 | `TOO_MANY_REQUESTS` |
 | 503 | `SERVICE_UNAVAILABLE` (health check can't reach the database) |
@@ -661,7 +674,10 @@ All routes are under `/api/v1` and need a session unless marked *public*.
 | `habits` | `GET/POST /habits`, `PUT /habits/order`, `GET/PATCH/DELETE /habits/:id`, `POST /habits/:id/archive`, `…/unarchive` | Habits. Editing a target, weekly count, weekdays or daily interval records a `TargetChange`, so past days keep their old values ([10.3](#103-target-snapshots)). |
 | `logs` | `GET /habits/:id/logs`, `PUT /habits/:id/logs/:date`, `POST /habits/:id/logs/:date/increment`, `DELETE /habits/:id/logs/:date` | Recording what you did. Only today and the 6 days before can be logged. A value of 0 deletes the log. `increment` is an atomic SQL upsert, so two quick taps on "+1" never lose a count. |
 | `today` | `GET /today?date=` | The Today screen in one call: habits due on that date grouped by time of day, progress, streaks and weekly quotas. Three queries, then everything is computed in memory. |
-| `stats` | `GET /stats/overview`, `GET /stats/habits/:id` | Completion rates, heatmaps and streaks for a date range. |
+| `stats` | `GET /stats/overview`, `GET /stats/habits/:id` | Completion rates, heatmaps and streaks for a date range. The overview has no per-habit day-by-day list; that's `calendar`. |
+| `notes` | `PUT /notes/:date`, `DELETE /notes/:date` | One line of note per day, on any date. `PUT` upserts (`{ text }`, 1–200 characters) and returns `{ date, text }`; `DELETE` is idempotent (204). No list route: notes are read through `calendar`. |
+| `todos` | `GET /todos?month=YYYY-MM`, `POST /todos`, `PATCH/DELETE /todos/:id` | A checklist per month, in the order added. At most 50 items a month (400 on `title`); `PATCH { title?, done? }` never moves an item to another month, and ticking twice keeps the first `doneAt`. Unknown or foreign ids → `404 TODO_NOT_FOUND`. |
+| `calendar` | `GET /calendar?from=&to=` | Every habit active in the range (archived ones included and flagged), each with its days from the heatmap builder (clipped to today, so future dates have none), plus the range's notes. Both dates required, at most 62 days. Feeds the Logs month and Today's week card. Imports `NotesModule`. |
 | `health` | `GET /health` *(public)* | Pings the database. Used by Docker's health check. |
 
 Each module follows the same layout: `x.controller.ts` (routes), `x.service.ts` (logic and
@@ -711,10 +727,10 @@ HTTP. It contains:
 
 | Folder | What's in it |
 |---|---|
-| `schemas/` | zod schemas for every request (auth, user, core, habit, log, stats). |
+| `schemas/` | zod schemas for every request (auth, user, core, habit, log, stats, note, todo, calendar). |
 | `types/` | Response shapes (DTOs) the API returns and the web app consumes. |
 | `errors.ts` | The list of error codes and the error body type. |
-| `dates/`, `timezone.ts` | `LocalDate`, `todayIn`, week math, timezone validation. |
+| `dates/`, `timezone.ts` | `LocalDate`, `todayIn`, week math, timezone validation. `dates/month.ts` adds `LocalMonth` (`"YYYY-MM"`, `localMonthSchema`) and `monthOf`, `monthStart`, `addMonths`, `monthRange`, `monthDays`. |
 | `schedule/` | "Is this habit scheduled on this date?", including a daily habit's "every N days"; what the target and schedule were on a past date (`targetOn`, `scheduleOn`). |
 | `progress/` | Progress per log, weekly completion rates, streaks, habit history. |
 | `stats/` | Ranges, daily series, heatmaps. |
@@ -747,7 +763,8 @@ pnpm --filter @notch/api seed --timezone=Asia/Baku                # dev only: de
 ```
 
 The seed (re)creates the demo user with 8 weeks of logs up to today, including one target edit and
-one weekday edit, so history-dependent screens have something to show.
+one weekday edit, so history-dependent screens have something to show. It also writes four day
+notes (one in the future) and five to-dos for the current month, two of them done.
 
 Passwords are typed twice without being echoed, or read from the first line of stdin when piped.
 
@@ -769,7 +786,9 @@ pnpm test     # unit + e2e across the monorepo
   - Tests use supertest to send HTTP requests, including cookies and CSRF headers, and check
     responses and database state.
   - Highlights: `auth.e2e-spec.ts` (sessions, CSRF, throttling, fixation), `ownership.e2e-spec.ts`
-    (the cross-user 404 matrix), `today` and `stats` (checked against hand-computed numbers).
+    (the cross-user 404 matrix), `today` and `stats` (checked against hand-computed numbers),
+    `notes` (any date), `todos` (order added, the monthly limit) and `calendar` (archived habits,
+    future months, the 62-day cap).
 
 CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs lint, typecheck, tests, build
 and the Prisma drift check on every push and pull request.
@@ -809,7 +828,8 @@ Browser ──HTTPS──▶ reverse proxy on the VPS (TLS) ──HTTP──▶ 
 3. Implement it in the service. **Filter every query by `userId`**, and throw a `…NotFound()` for
    missing or foreign records.
 4. If the route takes an id, add it to the `ROUTES` list in `test/ownership.e2e-spec.ts` (a test
-   fails if you forget).
+   fails if you forget). A parameter that isn't a record id (like `:date` on notes) goes in
+   `NOT_IDS` instead.
 
 You get authentication, CSRF and error formatting for free.
 
@@ -843,6 +863,7 @@ malformed.
 | **HMAC** | A signature made with a secret key; anyone with the key can verify it, nobody without it can forge it. |
 | **IANA timezone** | A name like `Europe/Berlin`, which knows its own daylight-saving rules. |
 | **LocalDate** | A calendar date string (`YYYY-MM-DD`) in the user's own timezone. |
+| **LocalMonth** | A calendar month string (`YYYY-MM`); stored as the month's first day. |
 | **Migration** | A versioned SQL file that changes the database schema. |
 | **Pipe** | A Nest class that validates and transforms one handler parameter. |
 | **Same origin** | Same scheme + host + port. The SPA and API share one, so cookies work without CORS. |

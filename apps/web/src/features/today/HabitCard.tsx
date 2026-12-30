@@ -47,12 +47,7 @@ export function HabitCard({ habit, date }: { habit: TodayHabit; date: LocalDate 
         {habit.type === 'TOGGLE' ? (
           <ToggleControl habit={habit} date={date} />
         ) : (
-          <CoreIcon
-            icon={habit.core.icon}
-            color={habit.core.color}
-            size="lg"
-            className="rounded-full"
-          />
+          <CoreIcon icon={habit.core.icon} color={habit.core.color} size="lg" />
         )}
         <div className="min-w-0 flex-1">
           <h3 id={titleId} className="truncate text-[0.9375rem] font-semibold">
@@ -65,7 +60,7 @@ export function HabitCard({ habit, date }: { habit: TodayHabit; date: LocalDate 
         </div>
         {habit.currentStreak > 0 && (
           <span
-            className="flex shrink-0 items-center gap-0.5 text-sm font-medium tabular-nums text-orange-600 dark:text-orange-400"
+            className="flex shrink-0 items-center gap-0.5 text-sm font-medium tabular-nums text-orange-700 dark:text-orange-400"
             aria-label={`${habit.currentStreak}-day streak`}
             title={`${habit.currentStreak}-day streak`}
           >
